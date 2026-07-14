@@ -50,7 +50,8 @@ async fn main() -> anyhow::Result<()> {
 
     tokio::spawn(api::scheduler(state.clone()));
 
-    let app = api::router(state);
+    let ui_dist = std::env::var("LAPIDARY_UI_DIST").unwrap_or_else(|_| "ui/dist".into());
+    let app = api::router(state, &ui_dist);
     tracing::info!(%listen_addr, "lapidary listening");
     let listener = tokio::net::TcpListener::bind(&listen_addr).await?;
     axum::serve(listener, app)

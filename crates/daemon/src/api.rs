@@ -19,10 +19,14 @@ pub struct AppState {
     pub registry: Arc<Registry>,
 }
 
-/// Builds the API router.
-pub fn router(state: AppState) -> Router {
+/// Builds the API router. Serves the built web UI from `ui_dist` when it
+/// exists, with an index.html fallback for client-side routes.
+pub fn router(state: AppState, ui_dist: &str) -> Router {
+    let serve_ui = tower_http::services::ServeDir::new(ui_dist)
+        .fallback(tower_http::services::ServeFile::new(format!("{ui_dist}/index.html")));
     Router::new()
         .route("/healthz", get(|| async { "ok" }))
+        .route("/api/manifests", get(list_manifests))
         .route("/api/instances", get(list_instances).post(create_instance))
         .route("/api/instances/{id}/sync", post(trigger_sync))
         .route("/api/instances/{id}/runs", get(list_runs))
@@ -30,6 +34,7 @@ pub fn router(state: AppState) -> Router {
         .route("/api/entities/{id}", get(entity_detail))
         .route("/api/entities/{id}/state", put(put_state))
         .route("/api/entities/{id}/tags/{tag}", put(put_tag).delete(delete_tag))
+        .fallback_service(serve_ui)
         .with_state(state)
 }
 
@@ -43,6 +48,12 @@ async fn list_instances(
     State(state): State<AppState>,
 ) -> Result<Json<Vec<store::Instance>>, ApiError> {
     Ok(Json(store::list_instances(&state.pool).await.map_err(internal)?))
+}
+
+async fn list_manifests(
+    State(state): State<AppState>,
+) -> Json<Vec<lapidary_plugin_api::Manifest>> {
+    Json(state.registry.manifests())
 }
 
 #[derive(serde::Deserialize)]

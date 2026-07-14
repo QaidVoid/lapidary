@@ -7,19 +7,29 @@ state, all backed by a single Postgres database.
 
 ## Development
 
-Requirements: Rust, Docker.
+Requirements: Rust, Docker, Bun.
 
 ```sh
 # start Postgres only
 docker compose up -d postgres
+
+# build the web UI once (the daemon serves ui/dist)
+cd ui && bun install && bun run build && cd ..
 
 # run the daemon locally against it
 export DATABASE_URL=postgres://lapidary:lapidary@localhost:5434/lapidary
 cargo run --bin lapidary
 ```
 
-The daemon listens on `:8480` (`LAPIDARY_LISTEN` overrides). Health check at
-`GET /healthz`.
+The daemon listens on `:8480` (`LAPIDARY_LISTEN` overrides) and serves the web
+UI at `/`. Health check at `GET /healthz`. Steel tracker plugins are loaded
+from `plugins/` (`LAPIDARY_PLUGINS_DIR` overrides).
+
+Tests need a running Postgres (`docker compose up -d postgres`):
+
+```sh
+DATABASE_URL=postgres://lapidary:lapidary@localhost:5434/lapidary cargo test --workspace
+```
 
 ## Deployment
 

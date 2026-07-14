@@ -1,0 +1,57 @@
+<script>
+  import { api } from './lib/api.js'
+  import Home from './lib/Home.svelte'
+  import TrackerView from './lib/TrackerView.svelte'
+  import EntityDetail from './lib/EntityDetail.svelte'
+
+  let manifests = $state([])
+  let instances = $state([])
+  let route = $state(parseRoute())
+  let loadError = $state('')
+
+  function parseRoute() {
+    const hash = window.location.hash.slice(1) || '/'
+    const tracker = hash.match(/^\/t\/(.+)$/)
+    if (tracker) return { page: 'tracker', id: tracker[1] }
+    const entity = hash.match(/^\/e\/(.+)$/)
+    if (entity) return { page: 'entity', id: entity[1] }
+    return { page: 'home' }
+  }
+
+  window.addEventListener('hashchange', () => (route = parseRoute()))
+
+  Promise.all([api.manifests(), api.instances()])
+    .then(([m, i]) => {
+      manifests = m
+      instances = i
+    })
+    .catch((e) => (loadError = e.message))
+
+  const currentInstance = $derived(
+    route.page === 'tracker' ? instances.find((i) => i.id === route.id) : null
+  )
+  const currentManifest = $derived(
+    currentInstance ? manifests.find((m) => m.id === currentInstance.plugin_id) : null
+  )
+</script>
+
+<div class="shell">
+  <header class="top">
+    <h1><a href="#/">Lapidary</a></h1>
+    <nav>
+      {#each instances as instance (instance.id)}
+        <a href={`#/t/${instance.id}`}>{instance.name}</a>
+      {/each}
+    </nav>
+  </header>
+
+  {#if loadError}
+    <p class="error">Cannot reach the daemon: {loadError}</p>
+  {:else if route.page === 'home'}
+    <Home {manifests} {instances} />
+  {:else if route.page === 'tracker' && currentInstance && currentManifest}
+    <TrackerView instance={currentInstance} manifest={currentManifest} />
+  {:else if route.page === 'entity'}
+    <EntityDetail entityId={route.id} {manifests} {instances} />
+  {/if}
+</div>

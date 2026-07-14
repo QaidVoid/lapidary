@@ -3,11 +3,12 @@
 use std::sync::Arc;
 
 use axum::extract::{Path, State};
-use axum::http::StatusCode;
-use axum::routing::{get, post};
+use axum::http::{HeaderMap, StatusCode};
+use axum::routing::{get, post, put};
 use axum::{Json, Router};
 use lapidary_core::registry::Registry;
-use lapidary_core::{store, sync};
+use lapidary_core::{state, store, sync};
+use lapidary_plugin_api::manifest::StateConfig;
 use sqlx::PgPool;
 use uuid::Uuid;
 
@@ -25,6 +26,8 @@ pub fn router(state: AppState) -> Router {
         .route("/api/instances", get(list_instances))
         .route("/api/instances/{id}/sync", post(trigger_sync))
         .route("/api/instances/{id}/runs", get(list_runs))
+        .route("/api/entities/{id}/state", put(put_state))
+        .route("/api/entities/{id}/tags/{tag}", put(put_tag).delete(delete_tag))
         .with_state(state)
 }
 
@@ -68,6 +71,90 @@ async fn list_runs(
     Path(id): Path<Uuid>,
 ) -> Result<Json<Vec<sync::SyncRun>>, ApiError> {
     Ok(Json(sync::list_runs(&state.pool, id).await.map_err(internal)?))
+}
+
+/// Resolves the requesting user from the X-Lapidary-User header, defaulting
+/// to the bootstrap `default` user.
+async fn resolve_user(pool: &PgPool, headers: &HeaderMap) -> Result<Uuid, ApiError> {
+    let username = headers
+        .get("x-lapidary-user")
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("default");
+    state::user_by_name(pool, username)
+        .await
+        .map_err(internal)?
+        .ok_or((StatusCode::UNAUTHORIZED, format!("unknown user `{username}`")))
+}
+
+/// Resolves an entity plus its kind's state config from the manifest.
+async fn entity_state_config(
+    state: &AppState,
+    entity_id: Uuid,
+) -> Result<(store::Entity, StateConfig), ApiError> {
+    let entity = store::get_entity(&state.pool, entity_id)
+        .await
+        .map_err(internal)?
+        .ok_or((StatusCode::NOT_FOUND, "unknown entity".into()))?;
+    let instances = store::list_instances(&state.pool).await.map_err(internal)?;
+    let plugin_id = instances
+        .iter()
+        .find(|i| i.id == entity.instance_id)
+        .map(|i| i.plugin_id.clone())
+        .ok_or((StatusCode::NOT_FOUND, "unknown instance".into()))?;
+    let manifest = state
+        .registry
+        .get(&plugin_id)
+        .map(|p| p.manifest())
+        .ok_or((StatusCode::CONFLICT, "plugin not registered".into()))?;
+    let config = manifest
+        .kinds
+        .iter()
+        .find(|k| k.id == entity.kind)
+        .map(|k| k.state.clone())
+        .unwrap_or_default();
+    Ok((entity, config))
+}
+
+fn state_error(err: state::StateError) -> ApiError {
+    match err {
+        state::StateError::Database(e) => internal(e),
+        other => (StatusCode::UNPROCESSABLE_ENTITY, other.to_string()),
+    }
+}
+
+async fn put_state(
+    State(app): State<AppState>,
+    Path(id): Path<Uuid>,
+    headers: HeaderMap,
+    Json(input): Json<state::StateInput>,
+) -> Result<Json<state::EntityState>, ApiError> {
+    let user = resolve_user(&app.pool, &headers).await?;
+    let (_, config) = entity_state_config(&app, id).await?;
+    let row = state::set_state(&app.pool, &config, user, id, &input)
+        .await
+        .map_err(state_error)?;
+    Ok(Json(row))
+}
+
+async fn put_tag(
+    State(app): State<AppState>,
+    Path((id, tag)): Path<(Uuid, String)>,
+    headers: HeaderMap,
+) -> Result<StatusCode, ApiError> {
+    let user = resolve_user(&app.pool, &headers).await?;
+    let (_, config) = entity_state_config(&app, id).await?;
+    state::add_tag(&app.pool, &config, user, id, &tag).await.map_err(state_error)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn delete_tag(
+    State(app): State<AppState>,
+    Path((id, tag)): Path<(Uuid, String)>,
+    headers: HeaderMap,
+) -> Result<StatusCode, ApiError> {
+    let user = resolve_user(&app.pool, &headers).await?;
+    state::remove_tag(&app.pool, user, id, &tag).await.map_err(internal)?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 /// Scheduler loop: every 30 seconds, launches syncs for due instances.

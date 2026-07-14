@@ -166,6 +166,43 @@ pub async fn related(pool: &PgPool, entity_id: Uuid) -> Result<Vec<RelatedEntity
     .await
 }
 
+/// Fetches an entity by id, tombstoned or not.
+pub async fn get_entity(pool: &PgPool, id: Uuid) -> Result<Option<Entity>, sqlx::Error> {
+    sqlx::query_as(
+        r#"
+        select id, instance_id, kind, external_id, fields, tombstoned_at, updated_at
+        from entities where id = $1
+        "#,
+    )
+    .bind(id)
+    .fetch_optional(pool)
+    .await
+}
+
+/// Hard-deletes an entity. Fails with `Referenced` while any tracking state
+/// points at it (enforced by RESTRICT foreign keys).
+pub async fn hard_delete_entity(pool: &PgPool, id: Uuid) -> Result<bool, DeleteError> {
+    let result = sqlx::query("delete from entities where id = $1")
+        .bind(id)
+        .execute(pool)
+        .await
+        .map_err(|e| match e.as_database_error().and_then(|d| d.code()) {
+            // 23503 = foreign_key_violation
+            Some(code) if code == "23503" => DeleteError::Referenced,
+            _ => DeleteError::Database(e),
+        })?;
+    Ok(result.rows_affected() > 0)
+}
+
+/// Hard-delete failures.
+#[derive(Debug, thiserror::Error)]
+pub enum DeleteError {
+    #[error("entity is referenced by tracking state")]
+    Referenced,
+    #[error(transparent)]
+    Database(#[from] sqlx::Error),
+}
+
 /// Tombstones every non-tombstoned entity of an instance whose
 /// last_seen_generation is older than `minimum_generation`. Returns the
 /// number of entities tombstoned.

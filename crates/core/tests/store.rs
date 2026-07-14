@@ -65,6 +65,7 @@ async fn generated_columns_materialize_and_filter(pool: PgPool) {
     let manifest = Manifest {
         id: "movies".into(),
         name: "Movies".into(),
+        attribution: None,
         kinds: vec![Kind {
             id: "movie".into(),
             fields: vec![

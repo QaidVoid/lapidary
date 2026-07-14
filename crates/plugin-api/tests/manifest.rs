@@ -15,6 +15,7 @@ fn manifest(kinds: Vec<Kind>, relations: Vec<Relation>) -> Manifest {
     Manifest {
         id: "test".into(),
         name: "Test".into(),
+        attribution: None,
         kinds,
         relations,
         config: vec![],

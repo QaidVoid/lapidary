@@ -13,6 +13,10 @@ pub struct Manifest {
     pub id: String,
     /// Human-readable tracker name.
     pub name: String,
+    /// Data-source attribution the UI must display (e.g. TMDB's required
+    /// notice).
+    #[serde(default)]
+    pub attribution: Option<String>,
     /// Entity kinds this tracker stores.
     pub kinds: Vec<Kind>,
     /// Relations between entity kinds.

@@ -62,4 +62,10 @@
   {:else if route.page === 'entity'}
     <EntityDetail entityId={route.id} {manifests} {instances} />
   {/if}
+
+  <footer class="attribution">
+    {#each manifests.filter((m) => m.attribution) as manifest (manifest.id)}
+      <p class="muted small">{manifest.attribution}</p>
+    {/each}
+  </footer>
 </div>

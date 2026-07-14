@@ -320,6 +320,10 @@ async fn lookup_and_on_demand_import(pool: PgPool) {
     let related = store::related(&pool, imported.id).await.unwrap();
     let neo = related.iter().find(|r| r.kind == "character").expect("character imported");
     assert_eq!(neo.fields["name"], "Neo");
+    assert_eq!(
+        neo.fields["photo"], "https://image.tmdb.org/t/p/w342/keanu.jpg",
+        "characters wear their actor's face"
+    );
 
     // A subsequent full list sync (which never lists The Matrix) must not
     // sweep the pinned import, even with the tightest tombstone policy.

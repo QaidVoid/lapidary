@@ -11,6 +11,7 @@ fn movies_manifest() -> Manifest {
     Manifest {
         id: "movies".into(),
         name: "Movies".into(),
+        attribution: None,
         kinds: vec![Kind {
             id: "movie".into(),
             fields: vec![

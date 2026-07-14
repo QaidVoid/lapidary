@@ -109,6 +109,11 @@ impl Tracker for MoviesPlugin {
         Manifest {
             id: "movies".into(),
             name: "Movies & TV".into(),
+            attribution: Some(
+                "Movie and TV data from The Movie Database (TMDB). This product uses the \
+                 TMDB API but is not endorsed or certified by TMDB."
+                    .into(),
+            ),
             kinds: vec![
                 Kind { id: "movie".into(), fields: media_fields(), state: viewing_state(), primary: true },
                 Kind { id: "show".into(), fields: media_fields(), state: viewing_state(), primary: true },
@@ -142,7 +147,8 @@ impl Tracker for MoviesPlugin {
                 },
                 Kind {
                     id: "character".into(),
-                    fields: vec![text_field("name", SearchWeight::High)],
+                    // Characters wear their actor's face.
+                    fields: vec![text_field("name", SearchWeight::High), image_field("photo")],
                     state: StateConfig { tags: true, notes: true, ..Default::default() },
                     primary: false,
                 },
@@ -464,7 +470,10 @@ impl Tmdb {
             ctx.upsert(EntityIn {
                 kind: "character".into(),
                 external_id: character_external.clone(),
-                fields: json!({ "name": character }),
+                fields: json!({
+                    "name": character,
+                    "photo": image_url(entry["profile_path"].as_str()),
+                }),
                 search: SearchDoc::default(),
             })
             .await?;

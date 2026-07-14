@@ -1,0 +1,4 @@
+//! Lapidary core: storage, indexing, search, the sync engine, and tracking
+//! state, all backed by a single Postgres database.
+
+pub mod db;

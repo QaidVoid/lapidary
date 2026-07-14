@@ -1,0 +1,40 @@
+//! Lapidary daemon entry point: connects to Postgres and serves the HTTP API.
+
+use anyhow::Context;
+use axum::Router;
+use axum::routing::get;
+use tracing_subscriber::EnvFilter;
+
+#[tokio::main]
+async fn main() -> anyhow::Result<()> {
+    tracing_subscriber::fmt()
+        .with_env_filter(EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()))
+        .init();
+
+    let database_url =
+        std::env::var("DATABASE_URL").context("DATABASE_URL must be set")?;
+    let listen_addr =
+        std::env::var("LAPIDARY_LISTEN").unwrap_or_else(|_| "0.0.0.0:8480".into());
+
+    let pool = lapidary_core::db::connect(&database_url)
+        .await
+        .context("failed to connect to Postgres")?;
+    lapidary_core::db::migrate(&pool)
+        .await
+        .context("failed to run migrations")?;
+
+    let app = Router::new()
+        .route("/healthz", get(|| async { "ok" }))
+        .with_state(pool);
+
+    tracing::info!(%listen_addr, "lapidary listening");
+    let listener = tokio::net::TcpListener::bind(&listen_addr).await?;
+    axum::serve(listener, app)
+        .with_graceful_shutdown(shutdown_signal())
+        .await?;
+    Ok(())
+}
+
+async fn shutdown_signal() {
+    tokio::signal::ctrl_c().await.ok();
+}

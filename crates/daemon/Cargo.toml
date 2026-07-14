@@ -1,0 +1,23 @@
+[package]
+name = "lapidary-daemon"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Lapidary daemon: HTTP API, sync scheduler, and web UI host"
+
+[[bin]]
+name = "lapidary"
+path = "src/main.rs"
+
+[dependencies]
+lapidary-core.workspace = true
+lapidary-plugin-api.workspace = true
+lapidary-plugin-movies.workspace = true
+axum.workspace = true
+tokio.workspace = true
+sqlx.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+anyhow.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true

@@ -1,0 +1,31 @@
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: lapidary
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-lapidary}
+      POSTGRES_DB: lapidary
+    ports:
+      - "127.0.0.1:5434:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U lapidary"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  daemon:
+    build: .
+    profiles: [full]
+    environment:
+      DATABASE_URL: postgres://lapidary:${POSTGRES_PASSWORD:-lapidary}@postgres:5432/lapidary
+      LAPIDARY_LISTEN: 0.0.0.0:8480
+    ports:
+      - "8480:8480"
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+volumes:
+  pgdata:

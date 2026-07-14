@@ -1067,9 +1067,15 @@ dependencies = [
 name = "lapidary-plugin-movies"
 version = "0.1.0"
 dependencies = [
+ "async-trait",
+ "axum",
+ "lapidary-core",
  "lapidary-plugin-api",
  "serde",
  "serde_json",
+ "sqlx",
+ "tokio",
+ "uuid",
 ]
 
 [[package]]

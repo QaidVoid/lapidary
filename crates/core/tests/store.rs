@@ -48,8 +48,8 @@ async fn edges_link_and_query_by_kind(pool: PgPool) {
 
     let linked = store::link(&pool, inst, "x:c1", "appears-in", "x:1").await.unwrap();
     assert!(linked);
-    // Idempotent relink.
-    store::link(&pool, inst, "x:c1", "appears-in", "x:1").await.unwrap();
+    // Idempotent relink still reports success.
+    assert!(store::link(&pool, inst, "x:c1", "appears-in", "x:1").await.unwrap());
     // Missing endpoint links nothing.
     assert!(!store::link(&pool, inst, "x:nope", "appears-in", "x:1").await.unwrap());
 

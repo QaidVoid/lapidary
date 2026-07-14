@@ -27,8 +27,11 @@ async fn main() -> anyhow::Result<()> {
         .await
         .context("failed to run migrations")?;
 
-    let registry = Registry::new();
-    // Built-in plugins register here as they land (movies, steel host).
+    let mut registry = Registry::new();
+    registry
+        .register(&pool, Arc::new(lapidary_plugin_movies::MoviesPlugin))
+        .await
+        .context("failed to register movies plugin")?;
     let state = api::AppState { pool, registry: Arc::new(registry) };
 
     tokio::spawn(api::scheduler(state.clone()));

@@ -143,13 +143,17 @@ impl SyncCtx for PgSyncCtx {
 
     async fn checkpoint(&mut self, cursor: Value) -> Result<(), CtxError> {
         self.flush().await?;
+        // A null cursor clears checkpoint state: full-reimport plugins call
+        // this at the end of a completed pass so the next run counts as a
+        // full sync (which is what enables the tombstone sweep).
+        let stored = if cursor.is_null() { None } else { Some(&cursor) };
         sqlx::query("update tracker_instances set sync_cursor = $2 where id = $1")
             .bind(self.instance_id)
-            .bind(&cursor)
+            .bind(stored)
             .execute(&self.pool)
             .await
             .map_err(|e| CtxError::Storage(e.to_string()))?;
-        self.cursor = Some(cursor);
+        self.cursor = if cursor.is_null() { None } else { Some(cursor) };
         Ok(())
     }
 

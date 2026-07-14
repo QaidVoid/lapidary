@@ -23,7 +23,7 @@ pub struct AppState {
 pub fn router(state: AppState) -> Router {
     Router::new()
         .route("/healthz", get(|| async { "ok" }))
-        .route("/api/instances", get(list_instances))
+        .route("/api/instances", get(list_instances).post(create_instance))
         .route("/api/instances/{id}/sync", post(trigger_sync))
         .route("/api/instances/{id}/runs", get(list_runs))
         .route("/api/search", post(search))
@@ -43,6 +43,29 @@ async fn list_instances(
     State(state): State<AppState>,
 ) -> Result<Json<Vec<store::Instance>>, ApiError> {
     Ok(Json(store::list_instances(&state.pool).await.map_err(internal)?))
+}
+
+#[derive(serde::Deserialize)]
+struct CreateInstance {
+    plugin_id: String,
+    name: String,
+    #[serde(default)]
+    config: serde_json::Value,
+}
+
+async fn create_instance(
+    State(app): State<AppState>,
+    Json(body): Json<CreateInstance>,
+) -> Result<(StatusCode, Json<serde_json::Value>), ApiError> {
+    let id = app
+        .registry
+        .create_instance(&app.pool, &body.plugin_id, &body.name, &body.config)
+        .await
+        .map_err(|e| match e {
+            lapidary_core::registry::RegistryError::Database(e) => internal(e),
+            other => (StatusCode::UNPROCESSABLE_ENTITY, other.to_string()),
+        })?;
+    Ok((StatusCode::CREATED, Json(serde_json::json!({ "id": id }))))
 }
 
 async fn trigger_sync(

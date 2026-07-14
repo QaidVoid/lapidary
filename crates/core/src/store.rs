@@ -82,23 +82,25 @@ pub async fn link<'e, E: sqlx::PgExecutor<'e>>(
     edge_kind: &str,
     to_external: &str,
 ) -> Result<bool, sqlx::Error> {
-    let result = sqlx::query(
+    let (endpoints_exist,): (bool,) = sqlx::query_as(
         r#"
-        insert into edges (from_entity, kind, to_entity)
-        select f.id, $2, t.id
-        from entities f, entities t
-        where f.instance_id = $1 and f.external_id = $3
-          and t.instance_id = $1 and t.external_id = $4
-        on conflict do nothing
+        with f as (select id from entities where instance_id = $1 and external_id = $3),
+             t as (select id from entities where instance_id = $1 and external_id = $4),
+             ins as (
+                 insert into edges (from_entity, kind, to_entity)
+                 select f.id, $2, t.id from f, t
+                 on conflict do nothing
+             )
+        select exists(select 1 from f) and exists(select 1 from t)
         "#,
     )
     .bind(instance_id)
     .bind(edge_kind)
     .bind(from_external)
     .bind(to_external)
-    .execute(executor)
+    .fetch_one(executor)
     .await?;
-    Ok(result.rows_affected() > 0)
+    Ok(endpoints_exist)
 }
 
 /// Fetches an entity by external identity. Tombstoned entities are returned

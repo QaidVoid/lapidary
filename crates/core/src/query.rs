@@ -169,12 +169,12 @@ pub async fn search(
     } else {
         qb.push("s.status, s.progress, ");
     }
-    match &request.q {
-        Some(q) => {
-            qb.push("ts_rank_cd(e.search, plainto_tsquery('english', ")
-                .push_bind(q.clone())
-                .push(") || plainto_tsquery('simple', ")
-                .push_bind(q.clone())
+    match request.q.as_deref().and_then(prefix_tsquery) {
+        Some(tsquery) => {
+            qb.push("ts_rank_cd(e.search, to_tsquery('english', ")
+                .push_bind(tsquery.clone())
+                .push(") || to_tsquery('simple', ")
+                .push_bind(tsquery)
                 .push(")) as rank");
         }
         None => {
@@ -237,13 +237,13 @@ fn push_conditions(
     if !request.kinds.is_empty() {
         qb.push(" and e.kind = any(").push_bind(request.kinds.clone()).push(")");
     }
-    if let Some(q) = &request.q {
-        // OR of english (stemmed) and simple (stopword-safe) queries; the
-        // empty side of the OR drops out for stopword-only text.
-        qb.push(" and e.search @@ (plainto_tsquery('english', ")
-            .push_bind(q.clone())
-            .push(") || plainto_tsquery('simple', ")
-            .push_bind(q.clone())
+    if let Some(tsquery) = request.q.as_deref().and_then(prefix_tsquery) {
+        // OR of english (stemmed) and simple (stopword-safe) prefix queries;
+        // the empty side of the OR drops out for stopword-only text.
+        qb.push(" and e.search @@ (to_tsquery('english', ")
+            .push_bind(tsquery.clone())
+            .push(") || to_tsquery('simple', ")
+            .push_bind(tsquery)
             .push("))");
     }
     if let Some(target) = request.related_to {
@@ -313,6 +313,19 @@ fn push_conditions(
         }
     }
     Ok(())
+}
+
+/// Builds a prefix-matching tsquery string from free text: each word becomes
+/// `word:*`, joined with AND, so "fro" matches "From" and "ben lin" matches
+/// "Ben Linus". Words are reduced to alphanumeric runs, which also makes the
+/// string safe for to_tsquery. Returns None when nothing searchable remains.
+fn prefix_tsquery(q: &str) -> Option<String> {
+    let words: Vec<String> = q
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|w| !w.is_empty())
+        .map(|w| format!("{}:*", w.to_lowercase()))
+        .collect();
+    if words.is_empty() { None } else { Some(words.join(" & ")) }
 }
 
 /// Writes one filter condition (no leading joiner) with bound values.

@@ -154,6 +154,15 @@ async fn stopword_titles_are_searchable(pool: PgPool) {
     let request = query::SearchRequest { q: Some("nightmarish towns".into()), ..Default::default() };
     let response = query::search(&pool, None, user, &request).await.unwrap();
     assert_eq!(titles(&response), vec!["From"]);
+
+    // Prefixes match: type-ahead behavior.
+    let request = query::SearchRequest { q: Some("fro".into()), ..Default::default() };
+    let response = query::search(&pool, None, user, &request).await.unwrap();
+    assert_eq!(titles(&response), vec!["From"]);
+
+    let request = query::SearchRequest { q: Some("padding".into()), ..Default::default() };
+    let response = query::search(&pool, None, user, &request).await.unwrap();
+    assert_eq!(titles(&response), vec!["Paddington"]);
 }
 
 #[sqlx::test(migrations = "../../migrations")]

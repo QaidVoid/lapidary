@@ -47,7 +47,11 @@ pub async fn upsert_entity<'e, E: sqlx::PgExecutor<'e>>(
             (instance_id, kind, external_id, fields, search, last_seen_generation, pinned)
         values (
             $1, $2, $3, $4,
+            -- Titles are indexed with both english (stemming) and simple (no
+            -- stopwords dropped): otherwise titles like "From" or "It" are
+            -- unsearchable.
             setweight(to_tsvector('english', $5), 'A')
+                || setweight(to_tsvector('simple', $5), 'A')
                 || setweight(to_tsvector('english', $6), 'B')
                 || setweight(to_tsvector('english', $7), 'C'),
             $8, $9

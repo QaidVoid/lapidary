@@ -138,6 +138,25 @@ async fn combined_filter_sort_facets(pool: PgPool) {
 }
 
 #[sqlx::test(migrations = "../../migrations")]
+async fn stopword_titles_are_searchable(pool: PgPool) {
+    let (inst, manifest, user) = setup(&pool).await;
+    movie(&pool, inst, &manifest, "m:4", json!({
+        "title": "From", "synopsis": "A nightmarish town traps all who enter",
+        "year": 2022, "genres": ["mystery"]
+    })).await;
+
+    // "from" is an english stopword; the simple-config index must catch it.
+    let request = query::SearchRequest { q: Some("from".into()), ..Default::default() };
+    let response = query::search(&pool, None, user, &request).await.unwrap();
+    assert_eq!(titles(&response), vec!["From"]);
+
+    // Stemmed matching still works alongside.
+    let request = query::SearchRequest { q: Some("nightmarish towns".into()), ..Default::default() };
+    let response = query::search(&pool, None, user, &request).await.unwrap();
+    assert_eq!(titles(&response), vec!["From"]);
+}
+
+#[sqlx::test(migrations = "../../migrations")]
 async fn complex_filters(pool: PgPool) {
     let (inst, manifest, user) = setup(&pool).await;
 

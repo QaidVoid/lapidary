@@ -173,6 +173,8 @@ pub async fn search(
         Some(q) => {
             qb.push("ts_rank_cd(e.search, plainto_tsquery('english', ")
                 .push_bind(q.clone())
+                .push(") || plainto_tsquery('simple', ")
+                .push_bind(q.clone())
                 .push(")) as rank");
         }
         None => {
@@ -236,9 +238,13 @@ fn push_conditions(
         qb.push(" and e.kind = any(").push_bind(request.kinds.clone()).push(")");
     }
     if let Some(q) = &request.q {
-        qb.push(" and e.search @@ plainto_tsquery('english', ")
+        // OR of english (stemmed) and simple (stopword-safe) queries; the
+        // empty side of the OR drops out for stopword-only text.
+        qb.push(" and e.search @@ (plainto_tsquery('english', ")
             .push_bind(q.clone())
-            .push(")");
+            .push(") || plainto_tsquery('simple', ")
+            .push_bind(q.clone())
+            .push("))");
     }
     if let Some(target) = request.related_to {
         // Within two edge hops, direction-agnostic: e -- mid -- target.

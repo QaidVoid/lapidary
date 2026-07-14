@@ -84,6 +84,7 @@ async fn generated_columns_materialize_and_filter(pool: PgPool) {
                 },
             ],
             state: StateConfig::default(),
+            primary: true,
         }],
         relations: vec![],
         config: vec![],

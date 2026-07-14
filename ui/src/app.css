@@ -104,6 +104,15 @@ button.primary { background: var(--accent); color: white; border-color: transpar
 .related h3 { margin-bottom: 0.4rem; }
 .error { color: #e5484d; }
 .muted { color: var(--muted); }
-.searchbar { display: flex; gap: 0.5rem; margin-bottom: 1rem; }
+.searchbar { display: flex; gap: 0.5rem; margin-bottom: 0.75rem; }
 .searchbar input { flex: 1; }
 h2 { font-size: 1.1rem; }
+
+.tabs { display: flex; gap: 0.35rem; margin-bottom: 1rem; flex-wrap: wrap; }
+.tabs button {
+  border-radius: 99px; padding: 0.25rem 0.9rem; background: none;
+  text-transform: capitalize;
+}
+.tabs button.active {
+  background: var(--accent); color: white; border-color: transparent;
+}

@@ -18,7 +18,7 @@ impl Tracker for FakePlugin {
         Manifest {
             id: "fake".into(),
             name: "Fake".into(),
-            kinds: vec![Kind { id: "thing".into(), fields: vec![], state: StateConfig::default() }],
+            kinds: vec![Kind { id: "thing".into(), fields: vec![], state: StateConfig::default(), primary: true }],
             relations: vec![],
             config: vec![
                 ConfigField {

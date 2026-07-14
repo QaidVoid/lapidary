@@ -31,6 +31,10 @@ pub struct Kind {
     /// Tracking-state configuration for this kind.
     #[serde(default)]
     pub state: StateConfig,
+    /// Primary kinds are what the tracker is about (movies, PRs); supporting
+    /// kinds (people, characters, repos) stay out of default browse views.
+    #[serde(default)]
+    pub primary: bool,
 }
 
 /// A typed entity field with index hints.

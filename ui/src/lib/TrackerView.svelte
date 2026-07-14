@@ -6,13 +6,20 @@
   let { instance, manifest, manifests, instances } = $props()
 
   let q = $state('')
-  let kind = $state('')
+  let tab = $state('__main')
   let activeFacets = $state({})
   let response = $state(null)
   let candidates = $state(null)
   let importing = $state('')
   let error = $state('')
 
+  const primaryKinds = $derived.by(() => {
+    const primary = manifest.kinds.filter((k) => k.primary).map((k) => k.id)
+    return primary.length > 0 ? primary : manifest.kinds.map((k) => k.id)
+  })
+  const supportingKinds = $derived(
+    manifest.kinds.map((k) => k.id).filter((id) => !primaryKinds.includes(id))
+  )
   const facetFields = $derived(
     manifest.kinds.flatMap((k) => k.fields.filter((f) => f.facet).map((f) => f.id))
       .filter((v, i, a) => a.indexOf(v) === i)
@@ -20,6 +27,12 @@
   const offerLookup = $derived(
     manifest.lookup && q && response && response.total < 3
   )
+
+  function kindParams() {
+    if (tab === '__main') return { kinds: primaryKinds }
+    if (tab === '__all') return {}
+    return { kind: tab }
+  }
 
   async function search() {
     error = ''
@@ -34,13 +47,18 @@
       response = await api.search({
         q: q || null,
         instance_id: instance.id,
-        kind: kind || null,
+        ...kindParams(),
         filters,
         facets: facetFields,
       })
     } catch (e) {
       error = e.message
     }
+  }
+
+  function selectTab(next) {
+    tab = next
+    search()
   }
 
   async function lookupSource() {
@@ -81,6 +99,7 @@
     untrack(() => {
       activeFacets = {}
       q = ''
+      tab = '__main'
       candidates = null
       search()
     })
@@ -91,14 +110,22 @@
 
 <form class="searchbar" onsubmit={(e) => { e.preventDefault(); search() }}>
   <input placeholder="Search {manifest.name}..." bind:value={q} />
-  <select bind:value={kind} onchange={search}>
-    <option value="">all kinds</option>
-    {#each manifest.kinds as k (k.id)}
-      <option value={k.id}>{k.id}</option>
-    {/each}
-  </select>
   <button class="primary">Search</button>
 </form>
+
+<nav class="tabs">
+  <button class:active={tab === '__main'} onclick={() => selectTab('__main')}>
+    {primaryKinds.length > 1 ? 'All' : primaryKinds[0]}
+  </button>
+  {#if primaryKinds.length > 1}
+    {#each primaryKinds as k (k)}
+      <button class:active={tab === k} onclick={() => selectTab(k)}>{k}</button>
+    {/each}
+  {/if}
+  {#if supportingKinds.length > 0}
+    <button class:active={tab === '__all'} onclick={() => selectTab('__all')}>everything</button>
+  {/if}
+</nav>
 
 {#if error}<p class="error">{error}</p>{/if}
 

@@ -19,6 +19,9 @@ pub struct SearchRequest {
     pub q: Option<String>,
     pub instance_id: Option<Uuid>,
     pub kind: Option<String>,
+    /// Restrict to any of these kinds (e.g. a tracker's primary kinds).
+    #[serde(default)]
+    pub kinds: Vec<String>,
     #[serde(default)]
     pub filters: Vec<FieldFilter>,
     pub sort: Option<Sort>,
@@ -42,6 +45,7 @@ impl Default for SearchRequest {
             q: None,
             instance_id: None,
             kind: None,
+            kinds: vec![],
             filters: vec![],
             sort: None,
             facets: vec![],
@@ -205,6 +209,9 @@ fn push_conditions(
     }
     if let Some(kind) = &request.kind {
         qb.push(" and e.kind = ").push_bind(kind.clone());
+    }
+    if !request.kinds.is_empty() {
+        qb.push(" and e.kind = any(").push_bind(request.kinds.clone()).push(")");
     }
     if let Some(q) = &request.q {
         qb.push(" and e.search @@ plainto_tsquery('english', ")

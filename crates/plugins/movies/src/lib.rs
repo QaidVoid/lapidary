@@ -110,8 +110,8 @@ impl Tracker for MoviesPlugin {
             id: "movies".into(),
             name: "Movies & TV".into(),
             kinds: vec![
-                Kind { id: "movie".into(), fields: media_fields(), state: viewing_state() },
-                Kind { id: "show".into(), fields: media_fields(), state: viewing_state() },
+                Kind { id: "movie".into(), fields: media_fields(), state: viewing_state(), primary: true },
+                Kind { id: "show".into(), fields: media_fields(), state: viewing_state(), primary: true },
                 Kind {
                     id: "episode".into(),
                     fields: vec![
@@ -132,16 +132,19 @@ impl Tracker for MoviesPlugin {
                         },
                     ],
                     state: StateConfig { notes: true, tags: true, ..Default::default() },
+                    primary: false,
                 },
                 Kind {
                     id: "person".into(),
                     fields: vec![text_field("name", SearchWeight::High), image_field("photo")],
                     state: StateConfig { tags: true, notes: true, ..Default::default() },
+                    primary: false,
                 },
                 Kind {
                     id: "character".into(),
                     fields: vec![text_field("name", SearchWeight::High)],
                     state: StateConfig { tags: true, notes: true, ..Default::default() },
+                    primary: false,
                 },
             ],
             relations: vec![

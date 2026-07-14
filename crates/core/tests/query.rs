@@ -48,6 +48,7 @@ fn movies_manifest() -> Manifest {
                 tags: true,
                 ..Default::default()
             },
+            primary: true,
         }],
         relations: vec![],
         config: vec![],

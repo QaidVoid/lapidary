@@ -62,6 +62,7 @@
                     'fields (list (hash 'id "name" 'type "text" 'search "medium"))
                     'state (hash 'tags #true 'notes #true))
               (hash 'id "pr"
+                    'primary #true
                     'fields
                     (list (hash 'id "title" 'type "text" 'search "high")
                           (hash 'id "body" 'type "text" 'search "low")

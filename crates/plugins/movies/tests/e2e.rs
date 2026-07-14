@@ -175,6 +175,19 @@ async fn import_facets_hop_and_progress(pool: PgPool) {
     assert_eq!(response.total, 2, "movie and show pass the year filter");
     assert!(response.facets["genres"].iter().any(|f| f.value == "Drama"));
 
+    // Browsing primary kinds only: cast and characters stay out.
+    let primary: Vec<String> =
+        manifest.kinds.iter().filter(|k| k.primary).map(|k| k.id.clone()).collect();
+    assert_eq!(primary, vec!["movie", "show"]);
+    let request = query::SearchRequest {
+        instance_id: Some(inst),
+        kinds: primary,
+        ..Default::default()
+    };
+    let response = query::search(&pool, Some(&manifest), user, &request).await.unwrap();
+    assert_eq!(response.total, 2);
+    assert!(response.items.iter().all(|h| h.kind == "movie" || h.kind == "show"));
+
     // Character search and hop: find Ben Linus, hop to show and actor.
     let request = query::SearchRequest { q: Some("ben linus".into()), ..Default::default() };
     let response = query::search(&pool, None, user, &request).await.unwrap();

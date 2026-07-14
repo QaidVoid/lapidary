@@ -7,6 +7,7 @@ fn kind(id: &str) -> Kind {
         id: id.into(),
         fields: vec![],
         state: StateConfig::default(),
+        primary: true,
     }
 }
 

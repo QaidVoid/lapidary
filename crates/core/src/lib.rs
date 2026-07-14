@@ -5,3 +5,4 @@ pub mod db;
 pub mod registry;
 pub mod schema;
 pub mod store;
+pub mod sync;

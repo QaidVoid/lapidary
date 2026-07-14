@@ -34,8 +34,8 @@ pub struct RelatedEntity {
 /// Upserts an entity by (instance, external_id). Re-upserting an existing
 /// entity updates its fields and search document and clears any tombstone.
 /// Returns the entity id.
-pub async fn upsert_entity(
-    pool: &PgPool,
+pub async fn upsert_entity<'e, E: sqlx::PgExecutor<'e>>(
+    executor: E,
     instance_id: Uuid,
     generation: i64,
     entity: &EntityIn,
@@ -68,15 +68,15 @@ pub async fn upsert_entity(
     .bind(&entity.search.medium)
     .bind(&entity.search.low)
     .bind(generation)
-    .fetch_one(pool)
+    .fetch_one(executor)
     .await?;
     Ok(id)
 }
 
 /// Links two entities of one instance by their external ids. Idempotent.
 /// Returns false if either endpoint does not exist.
-pub async fn link(
-    pool: &PgPool,
+pub async fn link<'e, E: sqlx::PgExecutor<'e>>(
+    executor: E,
     instance_id: Uuid,
     from_external: &str,
     edge_kind: &str,
@@ -96,7 +96,7 @@ pub async fn link(
     .bind(edge_kind)
     .bind(from_external)
     .bind(to_external)
-    .execute(pool)
+    .execute(executor)
     .await?;
     Ok(result.rows_affected() > 0)
 }
@@ -186,6 +186,25 @@ pub async fn tombstone_stale(
     .execute(pool)
     .await?;
     Ok(result.rows_affected())
+}
+
+/// A tracker instance row (public config only; secrets live elsewhere).
+#[derive(Debug, Clone, serde::Serialize, sqlx::FromRow)]
+pub struct Instance {
+    pub id: Uuid,
+    pub plugin_id: String,
+    pub name: String,
+    pub config: Value,
+    pub created_at: DateTime<Utc>,
+}
+
+/// Lists all tracker instances.
+pub async fn list_instances(pool: &PgPool) -> Result<Vec<Instance>, sqlx::Error> {
+    sqlx::query_as(
+        "select id, plugin_id, name, config, created_at from tracker_instances order by name",
+    )
+    .fetch_all(pool)
+    .await
 }
 
 /// Registers a tracker instance (or returns the existing one by name).

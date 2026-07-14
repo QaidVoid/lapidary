@@ -1,8 +1,12 @@
-//! Lapidary daemon entry point: connects to Postgres and serves the HTTP API.
+//! Lapidary daemon entry point: connects to Postgres, registers plugins,
+//! starts the sync scheduler, and serves the HTTP API.
+
+mod api;
+
+use std::sync::Arc;
 
 use anyhow::Context;
-use axum::Router;
-use axum::routing::get;
+use lapidary_core::registry::Registry;
 use tracing_subscriber::EnvFilter;
 
 #[tokio::main]
@@ -23,10 +27,13 @@ async fn main() -> anyhow::Result<()> {
         .await
         .context("failed to run migrations")?;
 
-    let app = Router::new()
-        .route("/healthz", get(|| async { "ok" }))
-        .with_state(pool);
+    let registry = Registry::new();
+    // Built-in plugins register here as they land (movies, steel host).
+    let state = api::AppState { pool, registry: Arc::new(registry) };
 
+    tokio::spawn(api::scheduler(state.clone()));
+
+    let app = api::router(state);
     tracing::info!(%listen_addr, "lapidary listening");
     let listener = tokio::net::TcpListener::bind(&listen_addr).await?;
     axum::serve(listener, app)

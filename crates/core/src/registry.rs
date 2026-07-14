@@ -64,6 +64,20 @@ impl Registry {
             .ok_or_else(|| RegistryError::UnknownPlugin(plugin_id.to_string()))?;
         let manifest = plugin.manifest();
 
+        // Secrets already stored for this instance name satisfy required
+        // secret fields, so reconfiguration never has to re-enter them.
+        let stored_secrets: Option<(Value,)> = sqlx::query_as(
+            r#"
+            select s.secrets from instance_secrets s
+            join tracker_instances i on i.id = s.instance_id
+            where i.name = $1
+            "#,
+        )
+        .bind(name)
+        .fetch_optional(pool)
+        .await?;
+        let stored_secrets = stored_secrets.map(|(v,)| v).unwrap_or(Value::Null);
+
         let given = config.as_object().cloned().unwrap_or_default();
         let mut public = Map::new();
         let mut secrets = Map::new();
@@ -74,7 +88,10 @@ impl Registry {
                     bucket.insert(field.id.clone(), value.clone());
                 }
                 None if field.required => {
-                    return Err(RegistryError::MissingConfig(field.id.clone()));
+                    let covered = field.secret && !stored_secrets[&field.id].is_null();
+                    if !covered {
+                        return Err(RegistryError::MissingConfig(field.id.clone()));
+                    }
                 }
                 None => {}
             }
@@ -87,7 +104,8 @@ impl Registry {
         sqlx::query(
             r#"
             insert into instance_secrets (instance_id, secrets) values ($1, $2)
-            on conflict (instance_id) do update set secrets = excluded.secrets
+            on conflict (instance_id) do update
+                set secrets = instance_secrets.secrets || excluded.secrets
             "#,
         )
         .bind(id)

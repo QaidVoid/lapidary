@@ -125,6 +125,10 @@ async fn fake_tmdb() -> String {
     format!("http://{addr}")
 }
 
+fn titles(response: &query::SearchResponse) -> Vec<&str> {
+    response.items.iter().map(|h| h.fields["title"].as_str().unwrap()).collect()
+}
+
 async fn instance_with(pool: &PgPool, config: Value) -> (Registry, uuid::Uuid) {
     let mut registry = Registry::new();
     registry.register(pool, Arc::new(MoviesPlugin)).await.unwrap();
@@ -187,6 +191,20 @@ async fn import_facets_hop_and_progress(pool: PgPool) {
     let response = query::search(&pool, Some(&manifest), user, &request).await.unwrap();
     assert_eq!(response.total, 2);
     assert!(response.items.iter().all(|h| h.kind == "movie" || h.kind == "show"));
+
+    // Relation filter: titles by actor crosses title-character-person.
+    let emerson = store::get_by_external_id(&pool, inst, "tmdb:person:24045", false)
+        .await
+        .unwrap()
+        .unwrap();
+    let request = query::SearchRequest {
+        instance_id: Some(inst),
+        kinds: vec!["movie".into(), "show".into()],
+        related_to: Some(emerson.id),
+        ..Default::default()
+    };
+    let response = query::search(&pool, Some(&manifest), user, &request).await.unwrap();
+    assert_eq!(titles(&response), vec!["Lost"], "two-hop actor filter finds only his show");
 
     // Character search and hop: find Ben Linus, hop to show and actor.
     let request = query::SearchRequest { q: Some("ben linus".into()), ..Default::default() };

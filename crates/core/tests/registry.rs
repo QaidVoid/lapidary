@@ -89,3 +89,23 @@ async fn secrets_split_from_public_config(pool: PgPool) {
     assert_eq!(full["token"], "hush", "sync-time config merges secrets back in");
     assert_eq!(full["repos"], json!(["a/b"]));
 }
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn reconfiguration_preserves_omitted_secrets(pool: PgPool) {
+    let registry = registry(&pool).await;
+    let id = registry
+        .create_instance(&pool, "fake", "mine", &json!({ "token": "hush", "repos": ["a/b"] }))
+        .await
+        .unwrap();
+
+    // Reconfigure public config only; the required secret is already stored.
+    let same = registry
+        .create_instance(&pool, "fake", "mine", &json!({ "repos": ["a/b", "c/d"] }))
+        .await
+        .unwrap();
+    assert_eq!(same, id);
+
+    let full = Registry::load_config(&pool, id).await.unwrap();
+    assert_eq!(full["token"], "hush", "omitted secret survives reconfiguration");
+    assert_eq!(full["repos"], json!(["a/b", "c/d"]));
+}

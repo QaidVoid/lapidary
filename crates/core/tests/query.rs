@@ -137,6 +137,50 @@ async fn combined_filter_sort_facets(pool: PgPool) {
 }
 
 #[sqlx::test(migrations = "../../migrations")]
+async fn complex_filters(pool: PgPool) {
+    let (inst, manifest, user) = setup(&pool).await;
+
+    // ne excludes.
+    let request = query::SearchRequest {
+        instance_id: Some(inst),
+        filters: vec![query::FieldFilter {
+            field: "year".into(),
+            op: query::FilterOp::Ne,
+            value: json!(2021),
+        }],
+        ..Default::default()
+    };
+    let response = query::search(&pool, Some(&manifest), user, &request).await.unwrap();
+    assert!(!titles(&response).contains(&"Dune"));
+    assert_eq!(response.total, 2);
+
+    // AND range plus OR-group of genres.
+    let request = query::SearchRequest {
+        instance_id: Some(inst),
+        filters: vec![query::FieldFilter {
+            field: "year".into(),
+            op: query::FilterOp::Gt,
+            value: json!(2015),
+        }],
+        any_filters: vec![
+            query::FieldFilter {
+                field: "genres".into(),
+                op: query::FilterOp::Contains,
+                value: json!("drama"),
+            },
+            query::FieldFilter {
+                field: "genres".into(),
+                op: query::FilterOp::Contains,
+                value: json!("family"),
+            },
+        ],
+        ..Default::default()
+    };
+    let response = query::search(&pool, Some(&manifest), user, &request).await.unwrap();
+    assert_eq!(titles(&response), vec!["Dune"], "only Dune is post-2015 drama-or-family");
+}
+
+#[sqlx::test(migrations = "../../migrations")]
 async fn filters_without_scope_rejected(pool: PgPool) {
     let (_, _, user) = setup(&pool).await;
     let request = query::SearchRequest {
@@ -182,6 +226,10 @@ async fn cross_tracker_state_query(pool: PgPool) {
     let mut got = titles(&response);
     got.sort();
     assert_eq!(got, vec!["Dune", "Severance"]);
+    assert!(
+        response.items.iter().all(|h| h.status.as_deref() == Some("watching")),
+        "state-aware hits carry the user's status"
+    );
 
     // Narrowed by tag.
     let request = query::SearchRequest {

@@ -22,8 +22,14 @@ pub struct SearchRequest {
     /// Restrict to any of these kinds (e.g. a tracker's primary kinds).
     #[serde(default)]
     pub kinds: Vec<String>,
+    /// Restrict to entities within two edge hops of this entity.
+    #[serde(default)]
+    pub related_to: Option<Uuid>,
     #[serde(default)]
     pub filters: Vec<FieldFilter>,
+    /// One group of filters OR-ed together, AND-ed with everything else.
+    #[serde(default)]
+    pub any_filters: Vec<FieldFilter>,
     pub sort: Option<Sort>,
     #[serde(default)]
     pub facets: Vec<String>,
@@ -46,7 +52,9 @@ impl Default for SearchRequest {
             instance_id: None,
             kind: None,
             kinds: vec![],
+            related_to: None,
             filters: vec![],
+            any_filters: vec![],
             sort: None,
             facets: vec![],
             state: StateFilter::default(),
@@ -68,7 +76,10 @@ pub struct FieldFilter {
 #[serde(rename_all = "lowercase")]
 pub enum FilterOp {
     Eq,
+    Ne,
+    Gt,
     Gte,
+    Lt,
     Lte,
     /// Membership in a text-list field.
     Contains,
@@ -97,7 +108,8 @@ impl StateFilter {
     }
 }
 
-/// One search result.
+/// One search result. Status and progress are the requesting user's state,
+/// populated when the query filters on state.
 #[derive(Debug, Clone, Serialize, sqlx::FromRow)]
 pub struct SearchHit {
     pub id: Uuid,
@@ -106,6 +118,8 @@ pub struct SearchHit {
     pub external_id: String,
     pub fields: Value,
     pub rank: Option<f32>,
+    pub status: Option<String>,
+    pub progress: Option<Value>,
     #[serde(skip)]
     pub total: i64,
 }
@@ -139,7 +153,10 @@ pub async fn search(
         (None, _) => None,
     };
     if scope.is_none()
-        && (!request.filters.is_empty() || request.sort.is_some() || !request.facets.is_empty())
+        && (!request.filters.is_empty()
+            || !request.any_filters.is_empty()
+            || request.sort.is_some()
+            || !request.facets.is_empty())
     {
         return Err(QueryError::ScopeRequired);
     }
@@ -147,6 +164,11 @@ pub async fn search(
     let mut qb = QueryBuilder::new(
         "select e.id, e.instance_id, e.kind, e.external_id, e.fields, count(*) over() as total, ",
     );
+    if request.state.is_empty() {
+        qb.push("null::text as status, null::jsonb as progress, ");
+    } else {
+        qb.push("s.status, s.progress, ");
+    }
     match &request.q {
         Some(q) => {
             qb.push("ts_rank_cd(e.search, plainto_tsquery('english', ")
@@ -218,33 +240,41 @@ fn push_conditions(
             .push_bind(q.clone())
             .push(")");
     }
+    if let Some(target) = request.related_to {
+        // Within two edge hops, direction-agnostic: e -- mid -- target.
+        qb.push(
+            " and exists (\
+               select 1 from edges e1 left join edges e2 on \
+                 e2.from_entity = (case when e1.from_entity = e.id then e1.to_entity else e1.from_entity end) \
+                 or e2.to_entity = (case when e1.from_entity = e.id then e1.to_entity else e1.from_entity end) \
+               where (e1.from_entity = e.id or e1.to_entity = e.id) and (\
+                 e1.from_entity = ",
+        )
+        .push_bind(target)
+        .push(" or e1.to_entity = ")
+        .push_bind(target)
+        .push(" or e2.from_entity = ")
+        .push_bind(target)
+        .push(" or e2.to_entity = ")
+        .push_bind(target)
+        .push("))");
+    }
 
     for filter in &request.filters {
         let scope = scope.expect("filters require scope");
-        let (column, field_type) = resolve_column(scope, &filter.field, ColumnUse::Filter)?;
-        match (filter.op, field_type) {
-            (FilterOp::Contains, FieldType::TextList) => {
-                let value = filter.value.as_str().ok_or_else(|| bad_value(filter))?;
-                qb.push(format!(" and jsonb_exists(e.fields -> '{}', ", filter.field))
-                    .push_bind(value.to_owned())
-                    .push(")");
+        qb.push(" and ");
+        push_field_filter(qb, scope, filter)?;
+    }
+    if !request.any_filters.is_empty() {
+        let scope = scope.expect("filters require scope");
+        qb.push(" and (");
+        for (index, filter) in request.any_filters.iter().enumerate() {
+            if index > 0 {
+                qb.push(" or ");
             }
-            (FilterOp::Contains, _) | (_, FieldType::TextList) => {
-                return Err(bad_value(filter));
-            }
-            (op, FieldType::Number) => {
-                let value = filter.value.as_f64().ok_or_else(|| bad_value(filter))?;
-                qb.push(format!(" and {column} {} ", sql_op(op))).push_bind(value);
-            }
-            (op, FieldType::Bool) => {
-                let value = filter.value.as_bool().ok_or_else(|| bad_value(filter))?;
-                qb.push(format!(" and {column} {} ", sql_op(op))).push_bind(value);
-            }
-            (op, FieldType::Text | FieldType::Date | FieldType::Image) => {
-                let value = filter.value.as_str().ok_or_else(|| bad_value(filter))?;
-                qb.push(format!(" and {column} {} ", sql_op(op))).push_bind(value.to_owned());
-            }
+            push_field_filter(qb, scope, filter)?;
         }
+        qb.push(")");
     }
 
     if let Some(status) = &request.state.status {
@@ -274,6 +304,39 @@ fn push_conditions(
                     .push_bind(*v);
             }
             _ => return Err(bad_value(filter)),
+        }
+    }
+    Ok(())
+}
+
+/// Writes one filter condition (no leading joiner) with bound values.
+fn push_field_filter(
+    qb: &mut QueryBuilder<'_, Postgres>,
+    scope: &Manifest,
+    filter: &FieldFilter,
+) -> Result<(), QueryError> {
+    let (column, field_type) = resolve_column(scope, &filter.field, ColumnUse::Filter)?;
+    match (filter.op, field_type) {
+        (FilterOp::Contains, FieldType::TextList) => {
+            let value = filter.value.as_str().ok_or_else(|| bad_value(filter))?;
+            qb.push(format!("jsonb_exists(e.fields -> '{}', ", filter.field))
+                .push_bind(value.to_owned())
+                .push(")");
+        }
+        (FilterOp::Contains, _) | (_, FieldType::TextList) => {
+            return Err(bad_value(filter));
+        }
+        (op, FieldType::Number) => {
+            let value = filter.value.as_f64().ok_or_else(|| bad_value(filter))?;
+            qb.push(format!("{column} {} ", sql_op(op))).push_bind(value);
+        }
+        (op, FieldType::Bool) => {
+            let value = filter.value.as_bool().ok_or_else(|| bad_value(filter))?;
+            qb.push(format!("{column} {} ", sql_op(op))).push_bind(value);
+        }
+        (op, FieldType::Text | FieldType::Date | FieldType::Image) => {
+            let value = filter.value.as_str().ok_or_else(|| bad_value(filter))?;
+            qb.push(format!("{column} {} ", sql_op(op))).push_bind(value.to_owned());
         }
     }
     Ok(())
@@ -349,7 +412,10 @@ fn safe_key(key: &str) -> Result<&str, QueryError> {
 fn sql_op(op: FilterOp) -> &'static str {
     match op {
         FilterOp::Eq => "=",
+        FilterOp::Ne => "<>",
+        FilterOp::Gt => ">",
         FilterOp::Gte => ">=",
+        FilterOp::Lt => "<",
         FilterOp::Lte => "<=",
         FilterOp::Contains => "=",
     }

@@ -3,6 +3,7 @@
   import Home from './lib/Home.svelte'
   import TrackerView from './lib/TrackerView.svelte'
   import EntityDetail from './lib/EntityDetail.svelte'
+  import Settings from './lib/Settings.svelte'
 
   let manifests = $state([])
   let instances = $state([])
@@ -11,6 +12,7 @@
 
   function parseRoute() {
     const hash = window.location.hash.slice(1) || '/'
+    if (hash === '/settings') return { page: 'settings' }
     const tracker = hash.match(/^\/t\/(.+)$/)
     if (tracker) return { page: 'tracker', id: tracker[1] }
     const entity = hash.match(/^\/e\/(.+)$/)
@@ -20,12 +22,15 @@
 
   window.addEventListener('hashchange', () => (route = parseRoute()))
 
-  Promise.all([api.manifests(), api.instances()])
-    .then(([m, i]) => {
-      manifests = m
-      instances = i
-    })
-    .catch((e) => (loadError = e.message))
+  function reload() {
+    Promise.all([api.manifests(), api.instances()])
+      .then(([m, i]) => {
+        manifests = m
+        instances = i
+      })
+      .catch((e) => (loadError = e.message))
+  }
+  reload()
 
   const currentInstance = $derived(
     route.page === 'tracker' ? instances.find((i) => i.id === route.id) : null
@@ -42,11 +47,14 @@
       {#each instances as instance (instance.id)}
         <a href={`#/t/${instance.id}`}>{instance.name}</a>
       {/each}
+      <a href="#/settings">settings</a>
     </nav>
   </header>
 
   {#if loadError}
     <p class="error">Cannot reach the daemon: {loadError}</p>
+  {:else if route.page === 'settings'}
+    <Settings {manifests} {instances} onchange={reload} />
   {:else if route.page === 'home'}
     <Home {manifests} {instances} />
   {:else if route.page === 'tracker' && currentInstance && currentManifest}

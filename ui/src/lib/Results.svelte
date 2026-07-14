@@ -2,6 +2,15 @@
   import { imageOf, titleOf } from './api.js'
 
   let { items = [], total = 0, manifests = [], instances = [] } = $props()
+
+  function progressLabel(progress) {
+    if (progress == null) return ''
+    if (typeof progress !== 'object') return String(progress)
+    if (progress.season != null && progress.episode != null) {
+      return `S${progress.season} E${progress.episode}`
+    }
+    return Object.entries(progress).map(([k, v]) => `${k} ${v}`).join(', ')
+  }
 </script>
 
 {#if items.length === 0}
@@ -22,6 +31,14 @@
           <div class="title">{titleOf(hit.fields)}</div>
           {#if hit.fields.year || hit.fields.repo}
             <div class="snippet">{hit.fields.year ?? hit.fields.repo}</div>
+          {/if}
+          {#if hit.status}
+            <div class="badges">
+              <span class="badge">{hit.status}</span>
+              {#if hit.progress}
+                <span class="badge">{progressLabel(hit.progress)}</span>
+              {/if}
+            </div>
           {/if}
         </div>
       </a>

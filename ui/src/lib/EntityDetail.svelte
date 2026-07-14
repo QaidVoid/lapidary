@@ -7,15 +7,39 @@
   let detail = $state(null)
   let error = $state('')
 
+  let filmography = $state(null)
+
   const meta = $derived.by(() => {
-    if (!detail) return { stateConfig: null, imageFields: [] }
+    if (!detail) return { stateConfig: null, imageFields: [], supporting: false, primaryKinds: [] }
     const instance = instances.find((i) => i.id === detail.entity.instance_id)
     const manifest = manifests.find((m) => m.id === instance?.plugin_id)
     const kind = manifest?.kinds.find((k) => k.id === detail.entity.kind)
+    const declaredPrimary = manifest?.kinds.filter((k) => k.primary).map((k) => k.id) ?? []
+    const primaryKinds =
+      declaredPrimary.length > 0 ? declaredPrimary : (manifest?.kinds.map((k) => k.id) ?? [])
     return {
       stateConfig: kind?.state ?? null,
       imageFields: kind?.fields.filter((f) => f.type === 'image').map((f) => f.id) ?? [],
+      supporting: kind ? !primaryKinds.includes(kind.id) : false,
+      primaryKinds,
     }
+  })
+
+  // Supporting entities (people, characters) get an appears-in section of
+  // the primary titles reachable within two hops.
+  $effect(() => {
+    if (!detail || !meta.supporting) {
+      filmography = null
+      return
+    }
+    api
+      .search({
+        instance_id: detail.entity.instance_id,
+        kinds: meta.primaryKinds,
+        related_to: detail.entity.id,
+      })
+      .then((r) => (filmography = r.items))
+      .catch(() => (filmography = null))
   })
 
   const hero = $derived(
@@ -85,6 +109,28 @@
           onchange={load}
         />
       {/key}
+    {/if}
+
+    {#if filmography?.length > 0}
+      <section class="related">
+        <h3>Appears in</h3>
+        <div class="cards">
+          {#each filmography as hit (hit.id)}
+            {@const image = imageOf(hit, manifests, instances)}
+            <a class="card" href={`#/e/${hit.id}`}>
+              {#if image}
+                <img src={image} alt={titleOf(hit.fields)} loading="lazy" />
+              {:else}
+                <div class="placeholder">{titleOf(hit.fields).slice(0, 1)}</div>
+              {/if}
+              <div class="body">
+                <span class="kind">{hit.kind}</span>
+                <div class="title">{titleOf(hit.fields)}</div>
+              </div>
+            </a>
+          {/each}
+        </div>
+      </section>
     {/if}
 
     {#if detail.related.length > 0}

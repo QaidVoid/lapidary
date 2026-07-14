@@ -8,8 +8,8 @@ async function request(path, options = {}) {
   if (!response.ok) {
     throw new Error(`${response.status}: ${await response.text()}`)
   }
-  if (response.status === 204) return null
-  return response.json()
+  const text = await response.text()
+  return text ? JSON.parse(text) : null
 }
 
 export const api = {
@@ -25,6 +25,8 @@ export const api = {
     request(`/api/entities/${id}/tags/${encodeURIComponent(tag)}`, { method: 'DELETE' }),
   triggerSync: (id) => request(`/api/instances/${id}/sync`, { method: 'POST' }),
   runs: (id) => request(`/api/instances/${id}/runs`),
+  createInstance: (body) =>
+    request('/api/instances', { method: 'POST', body: JSON.stringify(body) }),
   lookup: (id, q) => request(`/api/instances/${id}/lookup?q=${encodeURIComponent(q)}`),
   importOne: (id, reference) =>
     request(`/api/instances/${id}/import`, {

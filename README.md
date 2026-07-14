@@ -48,7 +48,10 @@ re-imported by plugins. A `pg_dump` of the `entity_state`, `entity_tags`, and
 
 ## Getting started
 
-Create a tracker instance and sync it:
+Open http://localhost:8480, go to **settings**, add a tracker instance (the
+config form is generated from the plugin's manifest; secret fields can be left
+blank later to keep their stored values), and hit "Sync now". The same works
+over the API:
 
 ```sh
 # movies (Rust plugin, needs a TMDB API key)

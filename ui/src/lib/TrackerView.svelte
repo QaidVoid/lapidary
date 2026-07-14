@@ -12,6 +12,8 @@
   let candidates = $state(null)
   let importing = $state('')
   let error = $state('')
+  let showFilters = $state(false)
+  let rows = $state([])
 
   const primaryKinds = $derived.by(() => {
     const primary = manifest.kinds.filter((k) => k.primary).map((k) => k.id)
@@ -24,6 +26,51 @@
     manifest.kinds.flatMap((k) => k.fields.filter((f) => f.facet).map((f) => f.id))
       .filter((v, i, a) => a.indexOf(v) === i)
   )
+  const filterableFields = $derived.by(() => {
+    const seen = new Map()
+    for (const kind of manifest.kinds) {
+      for (const field of kind.fields) {
+        if (field.facet && !seen.has(field.id)) seen.set(field.id, field.type)
+      }
+    }
+    return [...seen.entries()].map(([id, type]) => ({ id, type }))
+  })
+
+  function opsFor(type) {
+    if (type === 'textlist') return ['contains']
+    if (type === 'number') return ['eq', 'ne', 'gt', 'gte', 'lt', 'lte']
+    return ['eq', 'ne']
+  }
+
+  function addRow() {
+    const first = filterableFields[0]
+    rows = [...rows, { field: first?.id ?? '', op: opsFor(first?.type)[0], value: '', any: false }]
+  }
+
+  function removeRow(index) {
+    rows = rows.toSpliced(index, 1)
+    search()
+  }
+
+  function rowFilters() {
+    const all = []
+    const any = []
+    for (const row of rows) {
+      if (!row.field || row.value === '') continue
+      const type = filterableFields.find((f) => f.id === row.field)?.type
+      const value = type === 'number' ? Number(row.value) : row.value
+      const filter = { field: row.field, op: row.op, value }
+      ;(row.any ? any : all).push(filter)
+    }
+    return { all, any }
+  }
+
+  function friendly(message) {
+    if (message.startsWith('502')) {
+      return 'The source is unreachable. Check the instance base_url and that the upstream is up.'
+    }
+    return message
+  }
   const offerLookup = $derived(
     manifest.lookup && q && response && response.total < 3
   )
@@ -37,18 +84,20 @@
   async function search() {
     error = ''
     candidates = null
-    const filters = Object.entries(activeFacets).map(([field, value]) => {
+    const facetFilters = Object.entries(activeFacets).map(([field, value]) => {
       const type = manifest.kinds.flatMap((k) => k.fields).find((f) => f.id === field)?.type
       const op = type === 'textlist' ? 'contains' : 'eq'
       const typed = type === 'number' ? Number(value) : value
       return { field, op, value: typed }
     })
+    const built = rowFilters()
     try {
       response = await api.search({
         q: q || null,
         instance_id: instance.id,
         ...kindParams(),
-        filters,
+        filters: [...facetFilters, ...built.all],
+        any_filters: built.any,
         facets: facetFields,
       })
     } catch (e) {
@@ -125,9 +174,53 @@
   {#if supportingKinds.length > 0}
     <button class:active={tab === '__all'} onclick={() => selectTab('__all')}>everything</button>
   {/if}
+  <button class:active={showFilters} onclick={() => (showFilters = !showFilters)}>
+    filters{rows.length ? ` (${rows.length})` : ''}
+  </button>
 </nav>
 
-{#if error}<p class="error">{error}</p>{/if}
+{#if showFilters}
+  <div class="filter-rows">
+    {#each rows as row, index (index)}
+      <div class="filter-row">
+        <select
+          bind:value={row.field}
+          onchange={() => (row.op = opsFor(filterableFields.find((f) => f.id === row.field)?.type)[0])}
+        >
+          {#each filterableFields as field (field.id)}
+            <option value={field.id}>{field.id}</option>
+          {/each}
+        </select>
+        <select bind:value={row.op}>
+          {#each opsFor(filterableFields.find((f) => f.id === row.field)?.type) as op (op)}
+            <option value={op}>{op}</option>
+          {/each}
+        </select>
+        <input placeholder="value" bind:value={row.value} onkeydown={(e) => e.key === 'Enter' && search()} />
+        <label class="any-toggle">
+          <input type="checkbox" bind:checked={row.any} /> or
+        </label>
+        <button onclick={() => removeRow(index)}>×</button>
+      </div>
+    {/each}
+    <div>
+      <button onclick={addRow}>+ add filter</button>
+      {#if rows.length}
+        <button class="primary" onclick={search}>Apply</button>
+      {/if}
+      <span class="muted small">rows marked "or" match any; the rest must all match</span>
+    </div>
+  </div>
+{/if}
+
+{#if error}
+  <p class="error">
+    {friendly(error)}
+    {#if friendly(error) !== error}
+      <details><summary>details</summary><span class="small">{error}</span></details>
+    {/if}
+  </p>
+{/if}
 
 <div class="layout">
   <aside class="facets">

@@ -116,3 +116,35 @@ h2 { font-size: 1.1rem; }
 .tabs button.active {
   background: var(--accent); color: white; border-color: transparent;
 }
+
+.filter-rows {
+  border: 1px solid var(--border); border-radius: 8px;
+  padding: 0.75rem; margin-bottom: 1rem;
+  display: flex; flex-direction: column; gap: 0.5rem;
+}
+.filter-row { display: flex; gap: 0.4rem; align-items: center; flex-wrap: wrap; }
+.filter-row input[type="text"], .filter-row input:not([type]) { width: 10rem; }
+.any-toggle { display: flex; gap: 0.25rem; align-items: center; opacity: 0.8; }
+
+.badges { display: flex; gap: 0.3rem; margin-top: 0.3rem; flex-wrap: wrap; }
+.badge {
+  font-size: 0.72rem; padding: 0.05rem 0.5rem; border-radius: 99px;
+  background: color-mix(in srgb, var(--accent) 22%, transparent);
+}
+
+.settings-block {
+  border: 1px solid var(--border); border-radius: 10px;
+  padding: 1rem; margin-bottom: 1rem;
+}
+.settings-block h3 { margin-top: 0; }
+.settings-block .row { display: flex; gap: 0.75rem; align-items: center; margin-bottom: 0.6rem; }
+.settings-block .row label { min-width: 7rem; opacity: 0.7; }
+.settings-block .row input { flex: 1; max-width: 24rem; }
+.instance {
+  display: flex; justify-content: space-between; align-items: center;
+  gap: 1rem; padding: 0.5rem 0; border-bottom: 1px solid var(--border);
+}
+.instance:last-child { border-bottom: none; }
+.actions { display: flex; gap: 0.5rem; flex-wrap: wrap; }
+.notice { color: var(--accent); }
+.small { font-size: 0.82rem; }

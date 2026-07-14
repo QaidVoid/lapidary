@@ -233,7 +233,7 @@ fn push_conditions(
                 let value = filter.value.as_bool().ok_or_else(|| bad_value(filter))?;
                 qb.push(format!(" and {column} {} ", sql_op(op))).push_bind(value);
             }
-            (op, FieldType::Text | FieldType::Date) => {
+            (op, FieldType::Text | FieldType::Date | FieldType::Image) => {
                 let value = filter.value.as_str().ok_or_else(|| bad_value(filter))?;
                 qb.push(format!(" and {column} {} ", sql_op(op))).push_bind(value.to_owned());
             }

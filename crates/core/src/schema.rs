@@ -35,7 +35,7 @@ pub async fn materialize_indexes(pool: &PgPool, manifest: &Manifest) -> Result<(
                     let sql_type = match other {
                         FieldType::Number => "numeric",
                         FieldType::Bool => "boolean",
-                        FieldType::Text | FieldType::Date => "text",
+                        FieldType::Text | FieldType::Date | FieldType::Image => "text",
                         FieldType::TextList => unreachable!(),
                     };
                     let cast = if sql_type == "text" {

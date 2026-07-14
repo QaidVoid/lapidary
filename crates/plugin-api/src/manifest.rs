@@ -60,6 +60,8 @@ pub enum FieldType {
     Date,
     /// Free-form list of text values (genres, labels).
     TextList,
+    /// URL of an image; a declarative display hint for generic UIs.
+    Image,
 }
 
 /// Full-text search weight, mapping to Postgres tsvector weights.

@@ -1,0 +1,22 @@
+[package]
+name = "lapidary-steel-host"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+async-trait = "0.1.89"
+lapidary-plugin-api.workspace = true
+serde_json.workspace = true
+steel-core = "=0.8.2"
+thiserror.workspace = true
+tokio = { workspace = true, features = ["sync", "rt"] }
+tracing.workspace = true
+
+[dev-dependencies]
+axum.workspace = true
+lapidary-core.workspace = true
+serde.workspace = true
+sqlx.workspace = true
+uuid.workspace = true

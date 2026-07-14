@@ -32,6 +32,20 @@ async fn main() -> anyhow::Result<()> {
         .register(&pool, Arc::new(lapidary_plugin_movies::MoviesPlugin))
         .await
         .context("failed to register movies plugin")?;
+
+    let plugins_dir =
+        std::env::var("LAPIDARY_PLUGINS_DIR").unwrap_or_else(|_| "plugins".into());
+    for tracker in lapidary_steel_host::load_dir(std::path::Path::new(&plugins_dir))
+        .context("failed to load steel plugins")?
+    {
+        let id = lapidary_plugin_api::Tracker::manifest(tracker.as_ref()).id;
+        registry
+            .register(&pool, tracker)
+            .await
+            .with_context(|| format!("failed to register steel plugin `{id}`"))?;
+        tracing::info!(plugin = %id, "registered steel plugin");
+    }
+
     let state = api::AppState { pool, registry: Arc::new(registry) };
 
     tokio::spawn(api::scheduler(state.clone()));

@@ -4,7 +4,7 @@ members = [
     "crates/core",
     "crates/plugin-api",
     "crates/daemon",
-    "crates/plugins/movies",
+    "crates/plugins/movies", "crates/steel-host",
 ]
 
 [workspace.package]

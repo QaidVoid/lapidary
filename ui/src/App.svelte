@@ -45,9 +45,14 @@
     <h1><a href="#/">Lapidary</a></h1>
     <nav>
       {#each instances as instance (instance.id)}
-        <a href={`#/t/${instance.id}`}>{instance.name}</a>
+        <a
+          href={`#/t/${instance.id}`}
+          class:active={route.page === 'tracker' && route.id === instance.id}
+        >
+          {instance.name}
+        </a>
       {/each}
-      <a href="#/settings">settings</a>
+      <a href="#/settings" class:active={route.page === 'settings'}>settings</a>
     </nav>
   </header>
 

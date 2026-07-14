@@ -50,6 +50,35 @@
     return typeof value === 'string' && /^https?:\/\//.test(value)
   }
 
+  const kindLabels = {
+    person: 'People',
+    character: 'Characters',
+    movie: 'Movies',
+    show: 'Shows',
+    episode: 'Episodes',
+    repo: 'Repositories',
+    pr: 'Pull requests',
+  }
+  function labelFor(kind) {
+    return kindLabels[kind] ?? kind.charAt(0).toUpperCase() + kind.slice(1) + 's'
+  }
+
+  // Related entities grouped by kind: "Characters", "People", ... instead of
+  // one generic Related list.
+  const relatedGroups = $derived.by(() => {
+    if (!detail) return []
+    const groups = new Map()
+    for (const rel of detail.related) {
+      if (!groups.has(rel.kind)) groups.set(rel.kind, [])
+      groups.get(rel.kind).push(rel)
+    }
+    return [...groups.entries()].map(([kind, items]) => ({
+      kind,
+      label: labelFor(kind),
+      items,
+    }))
+  })
+
   async function load() {
     error = ''
     try {
@@ -133,11 +162,11 @@
       </section>
     {/if}
 
-    {#if detail.related.length > 0}
+    {#each relatedGroups as group (group.kind)}
       <section class="related">
-        <h3>Related</h3>
+        <h3>{group.label}</h3>
         <div class="cards">
-          {#each detail.related as rel (`${rel.edge_kind}-${rel.id}`)}
+          {#each group.items as rel (`${rel.edge_kind}-${rel.id}`)}
             {@const relImage = imageOf(
               { ...rel, instance_id: detail.entity.instance_id },
               manifests,
@@ -150,13 +179,15 @@
                 <div class="placeholder">{titleOf(rel.fields).slice(0, 1)}</div>
               {/if}
               <div class="body">
-                <span class="kind">{rel.edge_kind} · {rel.kind}</span>
                 <div class="title">{titleOf(rel.fields)}</div>
+                {#if rel.fields.year}
+                  <div class="snippet">{rel.fields.year}</div>
+                {/if}
               </div>
             </a>
           {/each}
         </div>
       </section>
-    {/if}
+    {/each}
   </article>
 {/if}

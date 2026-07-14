@@ -7,7 +7,7 @@
 
   let q = $state('')
   let tab = $state('__main')
-  let activeFacets = $state({})
+  let activeFacets = $state({}) // field -> [values]
   let response = $state(null)
   let candidates = $state(null)
   let importing = $state('')
@@ -35,6 +35,24 @@
     }
     return [...seen.entries()].map(([id, type]) => ({ id, type }))
   })
+  const offerLookup = $derived(
+    manifest.lookup && q && response && response.total < 3
+  )
+  const hasFacets = $derived(
+    !!response && Object.values(response.facets).some((c) => c.length > 0)
+  )
+
+  function kindParams() {
+    if (tab === '__main') return { kinds: primaryKinds, filters: [] }
+    if (tab.startsWith('view:')) {
+      const view = manifest.views.find((v) => `view:${v.id}` === tab)
+      return {
+        kinds: view.kinds.length > 0 ? view.kinds : primaryKinds,
+        filters: Array.isArray(view.filters) ? view.filters : [],
+      }
+    }
+    return { kind: tab, filters: [] }
+  }
 
   function opsFor(type) {
     if (type === 'textlist') return ['contains']
@@ -71,42 +89,68 @@
     }
     return message
   }
-  const offerLookup = $derived(
-    manifest.lookup && q && response && response.total < 3
-  )
 
-  function kindParams() {
-    if (tab === '__main') return { kinds: primaryKinds }
-    if (tab === '__all') return {}
-    return { kind: tab }
+  let loadingMore = $state(false)
+
+  function buildRequest(offset) {
+    // Multi-select facets: OR within a field, AND across fields.
+    const facetFilters = Object.entries(activeFacets).map(([field, values]) => {
+      const type = filterableFields.find((f) => f.id === field)?.type
+      const typed = type === 'number' ? values.map(Number) : values
+      return { field, op: 'in', value: typed }
+    })
+    const built = rowFilters()
+    const scope = kindParams()
+    return {
+      q: q || null,
+      instance_id: instance.id,
+      kind: scope.kind ?? null,
+      kinds: scope.kinds ?? [],
+      filters: [...scope.filters, ...facetFilters, ...built.all],
+      any_filters: built.any,
+      facets: facetFields,
+      offset,
+    }
   }
 
   async function search() {
     error = ''
     candidates = null
-    const facetFilters = Object.entries(activeFacets).map(([field, value]) => {
-      const type = manifest.kinds.flatMap((k) => k.fields).find((f) => f.id === field)?.type
-      const op = type === 'textlist' ? 'contains' : 'eq'
-      const typed = type === 'number' ? Number(value) : value
-      return { field, op, value: typed }
-    })
-    const built = rowFilters()
     try {
-      response = await api.search({
-        q: q || null,
-        instance_id: instance.id,
-        ...kindParams(),
-        filters: [...facetFilters, ...built.all],
-        any_filters: built.any,
-        facets: facetFields,
-      })
+      response = await api.search(buildRequest(0))
     } catch (e) {
       error = e.message
     }
   }
 
+  async function loadMore() {
+    loadingMore = true
+    try {
+      const page = await api.search(buildRequest(response.items.length))
+      response = { ...response, items: [...response.items, ...page.items] }
+    } catch (e) {
+      error = e.message
+    } finally {
+      loadingMore = false
+    }
+  }
+
   function selectTab(next) {
     tab = next
+    search()
+  }
+
+  function toggleFacet(field, value) {
+    const current = activeFacets[field] ?? []
+    const next = current.includes(value)
+      ? current.filter((v) => v !== value)
+      : [...current, value]
+    if (next.length === 0) {
+      const { [field]: _, ...rest } = activeFacets
+      activeFacets = rest
+    } else {
+      activeFacets = { ...activeFacets, [field]: next }
+    }
     search()
   }
 
@@ -132,16 +176,6 @@
     }
   }
 
-  function toggleFacet(field, value) {
-    if (activeFacets[field] === value) {
-      const { [field]: _, ...rest } = activeFacets
-      activeFacets = rest
-    } else {
-      activeFacets = { ...activeFacets, [field]: value }
-    }
-    search()
-  }
-
   // Re-track only the instance: the reset writes state that search() reads.
   $effect(() => {
     instance.id
@@ -149,6 +183,7 @@
       activeFacets = {}
       q = ''
       tab = '__main'
+      rows = []
       candidates = null
       search()
     })
@@ -171,9 +206,14 @@
       <button class:active={tab === k} onclick={() => selectTab(k)}>{k}</button>
     {/each}
   {/if}
-  {#if supportingKinds.length > 0}
-    <button class:active={tab === '__all'} onclick={() => selectTab('__all')}>everything</button>
-  {/if}
+  {#each manifest.views ?? [] as view (view.id)}
+    <button class:active={tab === `view:${view.id}`} onclick={() => selectTab(`view:${view.id}`)}>
+      {view.name}
+    </button>
+  {/each}
+  {#each supportingKinds as k (k)}
+    <button class:active={tab === k} onclick={() => selectTab(k)}>{k}</button>
+  {/each}
   <button class:active={showFilters} onclick={() => (showFilters = !showFilters)}>
     filters{rows.length ? ` (${rows.length})` : ''}
   </button>
@@ -222,28 +262,43 @@
   </p>
 {/if}
 
-<div class="layout">
-  <aside class="facets">
-    {#if response}
-      {#each Object.entries(response.facets) as [field, counts] (field)}
-        {#if counts.length > 0}
-          <h3>{field}</h3>
-          {#each counts as facet (facet.value)}
-            <button
-              class:active={activeFacets[field] === facet.value}
-              onclick={() => toggleFacet(field, facet.value)}
-            >
-              <span>{facet.value}</span>
-              <span class="count">{facet.count}</span>
-            </button>
-          {/each}
-        {/if}
+{#snippet facetList()}
+  {#each Object.entries(response?.facets ?? {}) as [field, counts] (field)}
+    {#if counts.length > 0}
+      <h3>{field}</h3>
+      {#each counts as facet (facet.value)}
+        {@const selected = activeFacets[field]?.includes(facet.value)}
+        <button class:active={selected} onclick={() => toggleFacet(field, facet.value)}>
+          <span>{selected ? '✓ ' : ''}{facet.value}</span>
+          <span class="count">{facet.count}</span>
+        </button>
       {/each}
     {/if}
-  </aside>
+  {/each}
+{/snippet}
+
+<div class="layout" class:no-facets={!hasFacets}>
+  {#if hasFacets}
+    <aside class="facets">
+      {@render facetList()}
+    </aside>
+  {/if}
   <section>
     {#if response}
-      <Results items={response.items} total={response.total} {manifests} {instances} />
+      <Results
+        items={response.items}
+        total={response.total}
+        {manifests}
+        {instances}
+        showKind={tab === '__main' || tab.startsWith('view:')}
+      />
+      {#if response.items.length < response.total}
+        <p>
+          <button onclick={loadMore} disabled={loadingMore}>
+            {loadingMore ? 'Loading...' : `Load more (${response.items.length} of ${response.total})`}
+          </button>
+        </p>
+      {/if}
     {/if}
 
     {#if offerLookup && !candidates}

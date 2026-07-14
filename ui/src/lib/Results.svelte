@@ -1,7 +1,7 @@
 <script>
   import { imageOf, titleOf } from './api.js'
 
-  let { items = [], total = 0, manifests = [], instances = [] } = $props()
+  let { items = [], total = 0, manifests = [], instances = [], showKind = true } = $props()
 
   function progressLabel(progress) {
     if (progress == null) return ''
@@ -27,7 +27,9 @@
           <div class="placeholder">{titleOf(hit.fields).slice(0, 1)}</div>
         {/if}
         <div class="body">
-          <span class="kind">{hit.kind}</span>
+          {#if showKind}
+            <span class="kind">{hit.kind}</span>
+          {/if}
           <div class="title">{titleOf(hit.fields)}</div>
           {#if hit.fields.year || hit.fields.repo}
             <div class="snippet">{hit.fields.year ?? hit.fields.repo}</div>

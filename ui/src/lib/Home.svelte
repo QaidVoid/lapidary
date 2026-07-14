@@ -1,4 +1,5 @@
 <script>
+  import { untrack } from 'svelte'
   import { api } from './api.js'
   import Results from './Results.svelte'
 
@@ -6,8 +7,17 @@
 
   let q = $state('')
   let response = $state(null)
-  let inProgress = $state(null)
+  let selectedStatus = $state('')
+  let statusItems = $state(null)
   let error = $state('')
+
+  // Every status any manifest declares, in declaration order.
+  const statuses = $derived(
+    [...new Set(manifests.flatMap((m) => m.kinds.flatMap((k) => k.state.status)))]
+  )
+  const defaultStatus = $derived(
+    statuses.find((s) => /^(watch|read|play)/.test(s)) ?? statuses[0] ?? ''
+  )
 
   async function search() {
     error = ''
@@ -18,23 +28,22 @@
     }
   }
 
-  // Dashboard: everything currently in progress, across all trackers, using
-  // whatever each manifest calls its "active" status.
-  const activeStatuses = $derived(
-    [...new Set(
-      manifests
-        .flatMap((m) => m.kinds.flatMap((k) => k.state.status))
-        .filter((s) => s.startsWith('watch') || s.startsWith('read') || s.startsWith('play'))
-    )]
-  )
+  async function loadStatus(status) {
+    selectedStatus = status
+    statusItems = null
+    if (!status) return
+    try {
+      statusItems = (await api.search({ state: { status } })).items
+    } catch (e) {
+      error = e.message
+    }
+  }
 
   $effect(() => {
-    if (activeStatuses.length === 0) return
-    Promise.all(activeStatuses.map((status) => api.search({ state: { status } })))
-      .then((responses) => {
-        inProgress = responses.flatMap((r) => r.items)
-      })
-      .catch((e) => (error = e.message))
+    const status = defaultStatus
+    untrack(() => {
+      if (!selectedStatus && status) loadStatus(status)
+    })
   })
 </script>
 
@@ -50,12 +59,19 @@
 {:else}
   {#if instances.length === 0}
     <p class="muted">
-      No tracker instances yet. Create one via
-      <code>POST /api/instances</code> and trigger a sync.
+      No tracker instances yet. Head to <a href="#/settings">settings</a> to add one.
     </p>
   {/if}
-  {#if inProgress?.length > 0}
-    <h2>In progress</h2>
-    <Results items={inProgress} total={inProgress.length} {manifests} {instances} />
+  {#if statuses.length > 0}
+    <nav class="tabs">
+      {#each statuses as status (status)}
+        <button class:active={selectedStatus === status} onclick={() => loadStatus(status)}>
+          {status}
+        </button>
+      {/each}
+    </nav>
+    {#if statusItems}
+      <Results items={statusItems} total={statusItems.length} {manifests} {instances} />
+    {/if}
   {/if}
 {/if}

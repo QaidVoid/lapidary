@@ -7,7 +7,7 @@ use axum::http::{HeaderMap, StatusCode};
 use axum::routing::{get, post, put};
 use axum::{Json, Router};
 use lapidary_core::registry::Registry;
-use lapidary_core::{state, store, sync};
+use lapidary_core::{query, state, store, sync};
 use lapidary_plugin_api::manifest::StateConfig;
 use sqlx::PgPool;
 use uuid::Uuid;
@@ -26,6 +26,8 @@ pub fn router(state: AppState) -> Router {
         .route("/api/instances", get(list_instances))
         .route("/api/instances/{id}/sync", post(trigger_sync))
         .route("/api/instances/{id}/runs", get(list_runs))
+        .route("/api/search", post(search))
+        .route("/api/entities/{id}", get(entity_detail))
         .route("/api/entities/{id}/state", put(put_state))
         .route("/api/entities/{id}/tags/{tag}", put(put_tag).delete(delete_tag))
         .with_state(state)
@@ -155,6 +157,56 @@ async fn delete_tag(
     let user = resolve_user(&app.pool, &headers).await?;
     state::remove_tag(&app.pool, user, id, &tag).await.map_err(internal)?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+async fn search(
+    State(app): State<AppState>,
+    headers: HeaderMap,
+    Json(request): Json<query::SearchRequest>,
+) -> Result<Json<query::SearchResponse>, ApiError> {
+    let user = resolve_user(&app.pool, &headers).await?;
+    let manifest = match request.instance_id {
+        Some(instance_id) => {
+            let instances = store::list_instances(&app.pool).await.map_err(internal)?;
+            instances
+                .iter()
+                .find(|i| i.id == instance_id)
+                .and_then(|i| app.registry.get(&i.plugin_id))
+                .map(|p| p.manifest())
+        }
+        None => None,
+    };
+    let response = query::search(&app.pool, manifest.as_ref(), user, &request)
+        .await
+        .map_err(|e| match e {
+            query::QueryError::Database(e) => internal(e),
+            other => (StatusCode::UNPROCESSABLE_ENTITY, other.to_string()),
+        })?;
+    Ok(Json(response))
+}
+
+#[derive(serde::Serialize)]
+struct EntityDetail {
+    entity: store::Entity,
+    state: Option<state::EntityState>,
+    tags: Vec<String>,
+    related: Vec<store::RelatedEntity>,
+}
+
+async fn entity_detail(
+    State(app): State<AppState>,
+    Path(id): Path<Uuid>,
+    headers: HeaderMap,
+) -> Result<Json<EntityDetail>, ApiError> {
+    let user = resolve_user(&app.pool, &headers).await?;
+    let entity = store::get_entity(&app.pool, id)
+        .await
+        .map_err(internal)?
+        .ok_or((StatusCode::NOT_FOUND, "unknown entity".into()))?;
+    let related = store::related(&app.pool, id).await.map_err(internal)?;
+    let state_row = state::get_state(&app.pool, user, id).await.map_err(internal)?;
+    let tags = state::tags(&app.pool, user, id).await.map_err(internal)?;
+    Ok(Json(EntityDetail { entity, state: state_row, tags, related }))
 }
 
 /// Scheduler loop: every 30 seconds, launches syncs for due instances.

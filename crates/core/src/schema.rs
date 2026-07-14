@@ -64,7 +64,7 @@ pub async fn materialize_indexes(pool: &PgPool, manifest: &Manifest) -> Result<(
 
 /// Builds the prefixed column name, rejecting anything that is not a safe SQL
 /// identifier since these values are interpolated into DDL.
-fn column_name(plugin_id: &str, field_id: &str) -> Result<String, SchemaError> {
+pub fn column_name(plugin_id: &str, field_id: &str) -> Result<String, SchemaError> {
     for part in [plugin_id, field_id] {
         if part.is_empty()
             || !part

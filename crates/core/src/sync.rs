@@ -16,7 +16,7 @@ use tokio::sync::Mutex;
 use uuid::Uuid;
 
 use crate::registry::Registry;
-use crate::store;
+use crate::{search, store};
 
 /// Entities buffered before a transactional flush.
 const BATCH_SIZE: usize = 200;
@@ -80,6 +80,7 @@ pub struct PgSyncCtx {
     pool: PgPool,
     instance_id: Uuid,
     generation: i64,
+    manifest: lapidary_plugin_api::Manifest,
     config: Value,
     cursor: Option<Value>,
     http: RateLimitedClient,
@@ -113,7 +114,14 @@ impl PgSyncCtx {
 
 #[async_trait]
 impl SyncCtx for PgSyncCtx {
-    async fn upsert(&mut self, entity: EntityIn) -> Result<(), CtxError> {
+    async fn upsert(&mut self, mut entity: EntityIn) -> Result<(), CtxError> {
+        // Plugins may leave the search doc empty; the framework builds it from
+        // the manifest's search-weight hints.
+        if search::is_empty(&entity.search) {
+            if let Some(kind) = self.manifest.kinds.iter().find(|k| k.id == entity.kind) {
+                entity.search = search::doc_for(kind, &entity.fields);
+            }
+        }
         self.buffer.push(entity);
         if self.buffer.len() >= BATCH_SIZE {
             self.flush().await?;
@@ -212,6 +220,7 @@ pub async fn run_sync(
         pool: pool.clone(),
         instance_id,
         generation,
+        manifest: plugin.manifest(),
         config,
         cursor,
         http: RateLimitedClient::new(Duration::from_millis(250)),

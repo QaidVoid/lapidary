@@ -8,7 +8,7 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 /// A stored entity row.
-#[derive(Debug, Clone, sqlx::FromRow)]
+#[derive(Debug, Clone, serde::Serialize, sqlx::FromRow)]
 pub struct Entity {
     pub id: Uuid,
     pub instance_id: Uuid,
@@ -20,7 +20,7 @@ pub struct Entity {
 }
 
 /// A related entity together with the edge that connects it.
-#[derive(Debug, Clone, sqlx::FromRow)]
+#[derive(Debug, Clone, serde::Serialize, sqlx::FromRow)]
 pub struct RelatedEntity {
     pub edge_kind: String,
     /// True when the queried entity is the edge source.

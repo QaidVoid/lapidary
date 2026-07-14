@@ -25,6 +25,7 @@ fn manifest() -> Manifest {
         id: "scripted".into(),
         name: "Scripted".into(),
         attribution: None,
+        views: vec![],
         kinds: vec![Kind { id: "thing".into(), fields: vec![], state: StateConfig::default(), primary: true }],
         relations: vec![],
         config: vec![],

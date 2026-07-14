@@ -83,6 +83,8 @@ pub enum FilterOp {
     Lte,
     /// Membership in a text-list field.
     Contains,
+    /// Any-of a list of values: `= any` for scalars, overlap for text lists.
+    In,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -336,6 +338,31 @@ fn push_field_filter(
 ) -> Result<(), QueryError> {
     let (column, field_type) = resolve_column(scope, &filter.field, ColumnUse::Filter)?;
     match (filter.op, field_type) {
+        (FilterOp::In, field_type) => {
+            let values = filter.value.as_array().ok_or_else(|| bad_value(filter))?;
+            match field_type {
+                FieldType::TextList => {
+                    let values: Vec<String> = values
+                        .iter()
+                        .filter_map(|v| v.as_str().map(str::to_owned))
+                        .collect();
+                    qb.push(format!("jsonb_exists_any(e.fields -> '{}', ", filter.field))
+                        .push_bind(values)
+                        .push(")");
+                }
+                FieldType::Number => {
+                    let values: Vec<f64> = values.iter().filter_map(|v| v.as_f64()).collect();
+                    qb.push(format!("{column} = any(")).push_bind(values).push(")");
+                }
+                _ => {
+                    let values: Vec<String> = values
+                        .iter()
+                        .filter_map(|v| v.as_str().map(str::to_owned))
+                        .collect();
+                    qb.push(format!("{column} = any(")).push_bind(values).push(")");
+                }
+            }
+        }
         (FilterOp::Contains, FieldType::TextList) => {
             let value = filter.value.as_str().ok_or_else(|| bad_value(filter))?;
             qb.push(format!("jsonb_exists(e.fields -> '{}', ", filter.field))
@@ -379,7 +406,12 @@ async fn facet_counts(
             "select {column}::text as value, count(*) as count from entities e"
         )),
     };
-    push_conditions(&mut qb, user_id, request, Some(scope))?;
+    // Standard faceted-search semantics: a field's counts ignore filters on
+    // that same field, so selecting a value never hides its siblings.
+    let mut scoped_request = request.clone();
+    scoped_request.filters.retain(|f| f.field != field);
+    scoped_request.any_filters.retain(|f| f.field != field);
+    push_conditions(&mut qb, user_id, &scoped_request, Some(scope))?;
     if !matches!(field_type, FieldType::TextList) {
         qb.push(format!(" and {column} is not null"));
     }
@@ -436,7 +468,7 @@ fn sql_op(op: FilterOp) -> &'static str {
         FilterOp::Gte => ">=",
         FilterOp::Lt => "<",
         FilterOp::Lte => "<=",
-        FilterOp::Contains => "=",
+        FilterOp::Contains | FilterOp::In => "=",
     }
 }
 

@@ -12,6 +12,7 @@ fn movies_manifest() -> Manifest {
         id: "movies".into(),
         name: "Movies".into(),
         attribution: None,
+        views: vec![],
         kinds: vec![Kind {
             id: "movie".into(),
             fields: vec![
@@ -207,6 +208,59 @@ async fn complex_filters(pool: PgPool) {
     };
     let response = query::search(&pool, Some(&manifest), user, &request).await.unwrap();
     assert_eq!(titles(&response), vec!["Dune"], "only Dune is post-2015 drama-or-family");
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn in_operator_and_facet_sibling_visibility(pool: PgPool) {
+    let (inst, manifest, user) = setup(&pool).await;
+
+    // in over a text list: OR within the field.
+    let request = query::SearchRequest {
+        instance_id: Some(inst),
+        filters: vec![query::FieldFilter {
+            field: "genres".into(),
+            op: query::FilterOp::In,
+            value: json!(["drama", "family"]),
+        }],
+        ..Default::default()
+    };
+    let response = query::search(&pool, Some(&manifest), user, &request).await.unwrap();
+    let mut got = titles(&response);
+    got.sort();
+    assert_eq!(got, vec!["Dune", "Paddington"]);
+
+    // in over a scalar.
+    let request = query::SearchRequest {
+        instance_id: Some(inst),
+        filters: vec![query::FieldFilter {
+            field: "year".into(),
+            op: query::FilterOp::In,
+            value: json!([2016, 2014]),
+        }],
+        ..Default::default()
+    };
+    let response = query::search(&pool, Some(&manifest), user, &request).await.unwrap();
+    let mut got = titles(&response);
+    got.sort();
+    assert_eq!(got, vec!["Arrival", "Paddington"]);
+
+    // Facet counts for a field ignore that field's own filter.
+    let request = query::SearchRequest {
+        instance_id: Some(inst),
+        filters: vec![query::FieldFilter {
+            field: "genres".into(),
+            op: query::FilterOp::In,
+            value: json!(["sci-fi"]),
+        }],
+        facets: vec!["genres".into()],
+        ..Default::default()
+    };
+    let response = query::search(&pool, Some(&manifest), user, &request).await.unwrap();
+    assert_eq!(response.total, 2, "results honor the genre filter");
+    let genre_values: Vec<&str> =
+        response.facets["genres"].iter().map(|f| f.value.as_str()).collect();
+    assert!(genre_values.contains(&"family"), "siblings stay visible: {genre_values:?}");
+    assert!(genre_values.contains(&"drama"));
 }
 
 #[sqlx::test(migrations = "../../migrations")]

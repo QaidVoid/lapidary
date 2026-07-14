@@ -63,6 +63,13 @@ fn media_fields() -> Vec<Field> {
         },
         image_field("poster"),
         text_field("trailer", SearchWeight::None),
+        Field {
+            id: "original_language".into(),
+            field_type: FieldType::Text,
+            facet: true,
+            sort: false,
+            search: SearchWeight::None,
+        },
     ]
 }
 
@@ -197,6 +204,15 @@ impl Tracker for MoviesPlugin {
                     required: false,
                 },
             ],
+            views: vec![View {
+                id: "anime".into(),
+                name: "Anime".into(),
+                kinds: vec!["show".into(), "movie".into()],
+                filters: json!([
+                    { "field": "genres", "op": "contains", "value": "Animation" },
+                    { "field": "original_language", "op": "in", "value": ["ja"] }
+                ]),
+            }],
         }
     }
 
@@ -396,6 +412,7 @@ impl Tmdb {
                 "release_date": date,
                 "poster": image_url(item["poster_path"].as_str()),
                 "trailer": trailer,
+                "original_language": item["original_language"].as_str().unwrap_or(""),
             }),
             search: SearchDoc::default(),
         })

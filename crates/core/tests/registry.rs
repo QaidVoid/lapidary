@@ -19,6 +19,7 @@ impl Tracker for FakePlugin {
             id: "fake".into(),
             name: "Fake".into(),
             attribution: None,
+            views: vec![],
             kinds: vec![Kind { id: "thing".into(), fields: vec![], state: StateConfig::default(), primary: true }],
             relations: vec![],
             config: vec![

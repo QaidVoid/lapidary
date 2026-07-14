@@ -25,6 +25,22 @@ pub struct Manifest {
     /// Per-instance configuration fields (API tokens, repo lists, ...).
     #[serde(default)]
     pub config: Vec<ConfigField>,
+    /// Preset views: named kind-plus-filter combinations rendered as tabs.
+    #[serde(default)]
+    pub views: Vec<View>,
+}
+
+/// A preset view: pure data in the search API's filter shape.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct View {
+    pub id: String,
+    pub name: String,
+    /// Kinds to scope to; empty means the tracker's primary kinds.
+    #[serde(default)]
+    pub kinds: Vec<String>,
+    /// Filters as the search API accepts them (array of field/op/value).
+    #[serde(default)]
+    pub filters: serde_json::Value,
 }
 
 /// One entity kind (e.g. `show`, `character`, `pr`).

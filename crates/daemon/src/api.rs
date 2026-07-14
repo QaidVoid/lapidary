@@ -30,6 +30,8 @@ pub fn router(state: AppState, ui_dist: &str) -> Router {
         .route("/api/instances", get(list_instances).post(create_instance))
         .route("/api/instances/{id}/sync", post(trigger_sync))
         .route("/api/instances/{id}/runs", get(list_runs))
+        .route("/api/instances/{id}/lookup", get(lookup))
+        .route("/api/instances/{id}/import", post(import_one))
         .route("/api/search", post(search))
         .route("/api/entities/{id}", get(entity_detail))
         .route("/api/entities/{id}/state", put(put_state))
@@ -50,10 +52,90 @@ async fn list_instances(
     Ok(Json(store::list_instances(&state.pool).await.map_err(internal)?))
 }
 
-async fn list_manifests(
+#[derive(serde::Serialize)]
+struct ManifestInfo {
+    #[serde(flatten)]
+    manifest: lapidary_plugin_api::Manifest,
+    /// Whether the plugin offers on-demand lookup/import.
+    lookup: bool,
+}
+
+async fn list_manifests(State(state): State<AppState>) -> Json<Vec<ManifestInfo>> {
+    let infos = state
+        .registry
+        .manifests()
+        .into_iter()
+        .map(|manifest| {
+            let lookup = state
+                .registry
+                .get(&manifest.id)
+                .is_some_and(|p| p.supports_lookup());
+            ManifestInfo { manifest, lookup }
+        })
+        .collect();
+    Json(infos)
+}
+
+/// Resolves an instance row and its registered plugin.
+async fn instance_plugin(
+    state: &AppState,
+    id: Uuid,
+) -> Result<(store::Instance, Arc<dyn lapidary_plugin_api::Tracker>), ApiError> {
+    let instances = store::list_instances(&state.pool).await.map_err(internal)?;
+    let instance = instances
+        .into_iter()
+        .find(|i| i.id == id)
+        .ok_or((StatusCode::NOT_FOUND, "unknown instance".into()))?;
+    let plugin = state
+        .registry
+        .get(&instance.plugin_id)
+        .ok_or((StatusCode::CONFLICT, "plugin not registered".into()))?
+        .clone();
+    Ok((instance, plugin))
+}
+
+#[derive(serde::Deserialize)]
+struct LookupQuery {
+    q: String,
+}
+
+fn on_demand_error(err: sync::OnDemandError) -> ApiError {
+    match err {
+        sync::OnDemandError::Unsupported => {
+            (StatusCode::CONFLICT, "plugin does not support lookup/import".into())
+        }
+        sync::OnDemandError::Database(e) => internal(e),
+        sync::OnDemandError::Plugin(message) => (StatusCode::BAD_GATEWAY, message),
+    }
+}
+
+async fn lookup(
     State(state): State<AppState>,
-) -> Json<Vec<lapidary_plugin_api::Manifest>> {
-    Json(state.registry.manifests())
+    Path(id): Path<Uuid>,
+    axum::extract::Query(query): axum::extract::Query<LookupQuery>,
+) -> Result<Json<Vec<lapidary_plugin_api::Candidate>>, ApiError> {
+    let (_, plugin) = instance_plugin(&state, id).await?;
+    let candidates = sync::run_lookup(&state.pool, plugin, id, &query.q)
+        .await
+        .map_err(on_demand_error)?;
+    Ok(Json(candidates))
+}
+
+#[derive(serde::Deserialize)]
+struct ImportBody {
+    reference: String,
+}
+
+async fn import_one(
+    State(state): State<AppState>,
+    Path(id): Path<Uuid>,
+    Json(body): Json<ImportBody>,
+) -> Result<Json<store::Entity>, ApiError> {
+    let (_, plugin) = instance_plugin(&state, id).await?;
+    let entity = sync::run_import(&state.pool, plugin, id, &body.reference)
+        .await
+        .map_err(on_demand_error)?;
+    Ok(Json(entity))
 }
 
 #[derive(serde::Deserialize)]

@@ -27,8 +27,8 @@ async fn instance(pool: &PgPool) -> uuid::Uuid {
 #[sqlx::test(migrations = "../../migrations")]
 async fn upsert_is_idempotent_by_identity(pool: PgPool) {
     let inst = instance(&pool).await;
-    let a = store::upsert_entity(&pool, inst, 1, &new_entity("show", "x:1", "Lost")).await.unwrap();
-    let b = store::upsert_entity(&pool, inst, 2, &new_entity("show", "x:1", "Lost (2004)"))
+    let a = store::upsert_entity(&pool, inst, 1, &new_entity("show", "x:1", "Lost"), false).await.unwrap();
+    let b = store::upsert_entity(&pool, inst, 2, &new_entity("show", "x:1", "Lost (2004)"), false)
         .await
         .unwrap();
     assert_eq!(a, b, "same identity must update in place");
@@ -41,8 +41,8 @@ async fn upsert_is_idempotent_by_identity(pool: PgPool) {
 #[sqlx::test(migrations = "../../migrations")]
 async fn edges_link_and_query_by_kind(pool: PgPool) {
     let inst = instance(&pool).await;
-    let show = store::upsert_entity(&pool, inst, 1, &new_entity("show", "x:1", "Lost")).await.unwrap();
-    store::upsert_entity(&pool, inst, 1, &new_entity("character", "x:c1", "Ben Linus"))
+    let show = store::upsert_entity(&pool, inst, 1, &new_entity("show", "x:1", "Lost"), false).await.unwrap();
+    store::upsert_entity(&pool, inst, 1, &new_entity("character", "x:c1", "Ben Linus"), false)
         .await
         .unwrap();
 
@@ -95,7 +95,7 @@ async fn generated_columns_materialize_and_filter(pool: PgPool) {
     let inst = instance(&pool).await;
     let mut entity = new_entity("movie", "x:1", "Dune");
     entity.fields = json!({ "title": "Dune", "year": 2021, "genres": ["sci-fi"] });
-    store::upsert_entity(&pool, inst, 1, &entity).await.unwrap();
+    store::upsert_entity(&pool, inst, 1, &entity, false).await.unwrap();
 
     let (count,): (i64,) =
         sqlx::query_as("select count(*) from entities where movies_year >= 2020")
@@ -108,8 +108,8 @@ async fn generated_columns_materialize_and_filter(pool: PgPool) {
 #[sqlx::test(migrations = "../../migrations")]
 async fn tombstoned_entities_hidden_and_revived(pool: PgPool) {
     let inst = instance(&pool).await;
-    store::upsert_entity(&pool, inst, 1, &new_entity("show", "x:1", "Lost")).await.unwrap();
-    store::upsert_entity(&pool, inst, 2, &new_entity("show", "x:2", "Severance"))
+    store::upsert_entity(&pool, inst, 1, &new_entity("show", "x:1", "Lost"), false).await.unwrap();
+    store::upsert_entity(&pool, inst, 2, &new_entity("show", "x:2", "Severance"), false)
         .await
         .unwrap();
 
@@ -128,7 +128,7 @@ async fn tombstoned_entities_hidden_and_revived(pool: PgPool) {
     assert_eq!(store::list_by_kind(&pool, inst, "show").await.unwrap().len(), 1);
 
     // Re-import revives the tombstone.
-    store::upsert_entity(&pool, inst, 3, &new_entity("show", "x:1", "Lost")).await.unwrap();
+    store::upsert_entity(&pool, inst, 3, &new_entity("show", "x:1", "Lost"), false).await.unwrap();
     assert!(
         store::get_by_external_id(&pool, inst, "x:1", false).await.unwrap().is_some(),
         "re-upsert clears tombstone"

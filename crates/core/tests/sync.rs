@@ -195,6 +195,75 @@ async fn ctx_http_round_trips(pool: PgPool) {
     assert_eq!(run.status, "succeeded", "{:?}", run.error);
 }
 
+/// Supports on-demand import of a single fixed entity.
+struct WithImport;
+
+#[async_trait]
+impl Tracker for WithImport {
+    fn manifest(&self) -> Manifest {
+        manifest()
+    }
+    async fn sync(&self, ctx: &mut dyn SyncCtx) -> Result<(), SyncError> {
+        ctx.upsert(entity("listed")).await?;
+        Ok(())
+    }
+    fn supports_lookup(&self) -> bool {
+        true
+    }
+    async fn lookup(
+        &self,
+        query: &str,
+        _ctx: &mut dyn SyncCtx,
+    ) -> Result<Vec<lapidary_plugin_api::Candidate>, SyncError> {
+        Ok(vec![lapidary_plugin_api::Candidate {
+            reference: format!("ref:{query}"),
+            kind: "thing".into(),
+            title: query.to_owned(),
+            subtitle: None,
+        }])
+    }
+    async fn import_one(
+        &self,
+        reference: &str,
+        ctx: &mut dyn SyncCtx,
+    ) -> Result<String, SyncError> {
+        let external_id = reference.replace("ref:", "imported:");
+        ctx.upsert(entity(&external_id)).await?;
+        Ok(external_id)
+    }
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn on_demand_import_pinned_and_sweep_exempt(pool: PgPool) {
+    let inst = instance(&pool).await;
+    set_tombstone_after(&pool, inst, 1).await;
+    let plugin: Arc<dyn Tracker> = Arc::new(WithImport);
+
+    let candidates = sync::run_lookup(&pool, plugin.clone(), inst, "obscure").await.unwrap();
+    assert_eq!(candidates[0].reference, "ref:obscure");
+
+    let imported = sync::run_import(&pool, plugin.clone(), inst, "ref:obscure").await.unwrap();
+    assert_eq!(imported.external_id, "imported:obscure");
+
+    // A full list sync that never sees the import must not sweep it.
+    let run = sync::run_sync(&pool, plugin.clone(), inst).await.unwrap();
+    assert_eq!(run.status, "succeeded");
+    assert_eq!(run.entities_tombstoned, 0, "pinned import exempt from sweep");
+    assert!(
+        store::get_by_external_id(&pool, inst, "imported:obscure", false)
+            .await
+            .unwrap()
+            .is_some()
+    );
+
+    // Unsupported plugins are rejected cleanly.
+    let plain: Arc<dyn Tracker> = Arc::new(Upserts { ids: vec![], checkpoint: None });
+    assert!(matches!(
+        sync::run_lookup(&pool, plain, inst, "x").await,
+        Err(sync::OnDemandError::Unsupported)
+    ));
+}
+
 #[sqlx::test(migrations = "../../migrations")]
 async fn scheduler_due_tracking(pool: PgPool) {
     let inst = instance(&pool).await;

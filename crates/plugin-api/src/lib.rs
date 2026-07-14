@@ -10,4 +10,4 @@ pub mod manifest;
 pub mod sync;
 
 pub use manifest::Manifest;
-pub use sync::{EntityIn, SearchDoc, SyncCtx, Tracker};
+pub use sync::{Candidate, EntityIn, SearchDoc, SyncCtx, Tracker};

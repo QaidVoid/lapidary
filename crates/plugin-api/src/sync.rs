@@ -78,11 +78,49 @@ pub trait SyncCtx: Send {
     fn config(&self) -> Value;
 }
 
-/// A tracker plugin: one manifest, one sync function.
+/// A candidate returned by a plugin's upstream lookup.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Candidate {
+    /// Opaque plugin-defined reference, later passed to import_one.
+    pub reference: String,
+    /// Entity kind the import would create.
+    pub kind: String,
+    pub title: String,
+    #[serde(default)]
+    pub subtitle: Option<String>,
+}
+
+/// A tracker plugin: one manifest, one sync function, and optionally the
+/// on-demand lookup/import capability.
 #[async_trait]
 pub trait Tracker: Send + Sync {
     fn manifest(&self) -> Manifest;
     async fn sync(&self, ctx: &mut dyn SyncCtx) -> Result<(), SyncError>;
+
+    /// Whether this plugin implements lookup/import_one.
+    fn supports_lookup(&self) -> bool {
+        false
+    }
+
+    /// Searches the upstream source. Documented read-only: implementations
+    /// use ctx for http and config, not for upserts.
+    async fn lookup(
+        &self,
+        _query: &str,
+        _ctx: &mut dyn SyncCtx,
+    ) -> Result<Vec<Candidate>, SyncError> {
+        Err(SyncError("lookup not supported by this plugin".into()))
+    }
+
+    /// Imports one entity (plus relations) by candidate reference through the
+    /// ordinary ctx upsert path. Returns the root entity's external_id.
+    async fn import_one(
+        &self,
+        _reference: &str,
+        _ctx: &mut dyn SyncCtx,
+    ) -> Result<String, SyncError> {
+        Err(SyncError("import not supported by this plugin".into()))
+    }
 }
 
 /// Errors surfaced to plugins from ctx calls.

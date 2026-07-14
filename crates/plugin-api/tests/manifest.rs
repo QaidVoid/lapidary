@@ -65,6 +65,21 @@ fn enum_custom_state_needs_values() {
 }
 
 #[test]
+fn candidate_round_trips_as_json() {
+    use lapidary_plugin_api::Candidate;
+    let candidate = Candidate {
+        reference: "movie:603".into(),
+        kind: "movie".into(),
+        title: "The Matrix".into(),
+        subtitle: Some("1999".into()),
+    };
+    let back: Candidate =
+        serde_json::from_str(&serde_json::to_string(&candidate).unwrap()).unwrap();
+    assert_eq!(back.reference, candidate.reference);
+    assert_eq!(back.subtitle.as_deref(), Some("1999"));
+}
+
+#[test]
 fn contract_types_round_trip_as_json() {
     use lapidary_plugin_api::{EntityIn, SearchDoc};
     let entity = EntityIn {

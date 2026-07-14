@@ -163,7 +163,7 @@ async fn full_reimport_sweeps_and_preserves_state(pool: PgPool) {
         fields: json!({ "title": "Gone" }),
         search: Default::default(),
     };
-    store::upsert_entity(&pool, inst, 0, &stale).await.unwrap();
+    store::upsert_entity(&pool, inst, 0, &stale, false).await.unwrap();
 
     // The cursor was cleared at end of pass, so this run is a full sync.
     let plugin = registry.get("movies").unwrap().clone();

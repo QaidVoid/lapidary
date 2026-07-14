@@ -85,6 +85,9 @@ pub struct PgSyncCtx {
     cursor: Option<Value>,
     http: RateLimitedClient,
     buffer: Vec<EntityIn>,
+    /// Set for on-demand imports: upserts are marked pinned, exempting them
+    /// from generation sweeps.
+    pin_upserts: bool,
     upserted: i64,
     linked: i64,
 }
@@ -101,8 +104,9 @@ impl PgSyncCtx {
             .begin()
             .await
             .map_err(|e| CtxError::Storage(e.to_string()))?;
+        let pinned = self.pin_upserts;
         for entity in self.buffer.drain(..) {
-            store::upsert_entity(&mut *tx, self.instance_id, self.generation, &entity)
+            store::upsert_entity(&mut *tx, self.instance_id, self.generation, &entity, pinned)
                 .await
                 .map_err(|e| CtxError::Storage(e.to_string()))?;
             self.upserted += 1;
@@ -229,6 +233,7 @@ pub async fn run_sync(
         cursor,
         http: RateLimitedClient::new(Duration::from_millis(250)),
         buffer: Vec::new(),
+        pin_upserts: false,
         upserted: 0,
         linked: 0,
     };
@@ -267,6 +272,82 @@ pub async fn run_sync(
     .bind(tombstoned as i64)
     .fetch_one(pool)
     .await
+}
+
+/// Builds a ctx for on-demand operations: current generation (no bump), no
+/// run record, optional pinning of upserts.
+async fn on_demand_ctx(
+    pool: &PgPool,
+    plugin: &Arc<dyn Tracker>,
+    instance_id: Uuid,
+    pin_upserts: bool,
+) -> Result<PgSyncCtx, sqlx::Error> {
+    let (generation,): (i64,) =
+        sqlx::query_as("select current_generation from tracker_instances where id = $1")
+            .bind(instance_id)
+            .fetch_one(pool)
+            .await?;
+    let config = Registry::load_config(pool, instance_id).await.unwrap_or(Value::Null);
+    Ok(PgSyncCtx {
+        pool: pool.clone(),
+        instance_id,
+        generation,
+        manifest: plugin.manifest(),
+        config,
+        cursor: None,
+        http: RateLimitedClient::new(Duration::from_millis(250)),
+        buffer: Vec::new(),
+        pin_upserts,
+        upserted: 0,
+        linked: 0,
+    })
+}
+
+/// Runs a plugin's upstream lookup for an instance.
+pub async fn run_lookup(
+    pool: &PgPool,
+    plugin: Arc<dyn Tracker>,
+    instance_id: Uuid,
+    query: &str,
+) -> Result<Vec<lapidary_plugin_api::Candidate>, OnDemandError> {
+    if !plugin.supports_lookup() {
+        return Err(OnDemandError::Unsupported);
+    }
+    let mut ctx = on_demand_ctx(pool, &plugin, instance_id, false).await?;
+    plugin.lookup(query, &mut ctx).await.map_err(|e| OnDemandError::Plugin(e.to_string()))
+}
+
+/// Imports one entity by candidate reference; upserts are pinned so sweeps
+/// never remove them. Returns the imported root entity.
+pub async fn run_import(
+    pool: &PgPool,
+    plugin: Arc<dyn Tracker>,
+    instance_id: Uuid,
+    reference: &str,
+) -> Result<store::Entity, OnDemandError> {
+    if !plugin.supports_lookup() {
+        return Err(OnDemandError::Unsupported);
+    }
+    let mut ctx = on_demand_ctx(pool, &plugin, instance_id, true).await?;
+    let external_id = plugin
+        .import_one(reference, &mut ctx)
+        .await
+        .map_err(|e| OnDemandError::Plugin(e.to_string()))?;
+    ctx.flush().await.map_err(|e| OnDemandError::Plugin(e.to_string()))?;
+    store::get_by_external_id(pool, instance_id, &external_id, false)
+        .await?
+        .ok_or_else(|| OnDemandError::Plugin(format!("import produced no entity `{external_id}`")))
+}
+
+/// On-demand lookup/import failures.
+#[derive(Debug, thiserror::Error)]
+pub enum OnDemandError {
+    #[error("plugin does not support lookup/import")]
+    Unsupported,
+    #[error("{0}")]
+    Plugin(String),
+    #[error(transparent)]
+    Database(#[from] sqlx::Error),
 }
 
 /// Recent runs for an instance, newest first.

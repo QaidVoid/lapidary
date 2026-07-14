@@ -38,7 +38,7 @@ async fn setup(pool: &PgPool) -> (Uuid, Uuid) {
         fields: json!({ "title": "Lost" }),
         search: SearchDoc::default(),
     };
-    let entity_id = store::upsert_entity(pool, inst, 1, &entity).await.unwrap();
+    let entity_id = store::upsert_entity(pool, inst, 1, &entity, false).await.unwrap();
     let user = state::user_by_name(pool, "default").await.unwrap().unwrap();
     (entity_id, user)
 }
@@ -148,7 +148,7 @@ async fn state_survives_reimport_and_tombstone(pool: PgPool) {
         fields: json!({ "title": "Lost (2004)" }),
         search: SearchDoc::default(),
     };
-    let same_id = store::upsert_entity(&pool, inst, 9, &reimported).await.unwrap();
+    let same_id = store::upsert_entity(&pool, inst, 9, &reimported, false).await.unwrap();
     assert_eq!(same_id, entity);
 
     let row = state::get_state(&pool, user, entity).await.unwrap().unwrap();
@@ -182,6 +182,6 @@ async fn hard_delete_guarded_by_state(pool: PgPool) {
         fields: json!({}),
         search: SearchDoc::default(),
     };
-    let loose_id = store::upsert_entity(&pool, inst, 1, &loose).await.unwrap();
+    let loose_id = store::upsert_entity(&pool, inst, 1, &loose, false).await.unwrap();
     assert!(store::hard_delete_entity(&pool, loose_id).await.unwrap());
 }

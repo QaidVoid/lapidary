@@ -39,22 +39,25 @@ pub async fn upsert_entity<'e, E: sqlx::PgExecutor<'e>>(
     instance_id: Uuid,
     generation: i64,
     entity: &EntityIn,
+    pinned: bool,
 ) -> Result<Uuid, sqlx::Error> {
     let (id,): (Uuid,) = sqlx::query_as(
         r#"
-        insert into entities (instance_id, kind, external_id, fields, search, last_seen_generation)
+        insert into entities
+            (instance_id, kind, external_id, fields, search, last_seen_generation, pinned)
         values (
             $1, $2, $3, $4,
             setweight(to_tsvector('english', $5), 'A')
                 || setweight(to_tsvector('english', $6), 'B')
                 || setweight(to_tsvector('english', $7), 'C'),
-            $8
+            $8, $9
         )
         on conflict (instance_id, external_id) do update set
             kind = excluded.kind,
             fields = excluded.fields,
             search = excluded.search,
             last_seen_generation = excluded.last_seen_generation,
+            pinned = entities.pinned or excluded.pinned,
             tombstoned_at = null,
             updated_at = now()
         returning id
@@ -68,6 +71,7 @@ pub async fn upsert_entity<'e, E: sqlx::PgExecutor<'e>>(
     .bind(&entity.search.medium)
     .bind(&entity.search.low)
     .bind(generation)
+    .bind(pinned)
     .fetch_one(executor)
     .await?;
     Ok(id)
@@ -205,9 +209,9 @@ pub enum DeleteError {
     Database(#[from] sqlx::Error),
 }
 
-/// Tombstones every non-tombstoned entity of an instance whose
-/// last_seen_generation is older than `minimum_generation`. Returns the
-/// number of entities tombstoned.
+/// Tombstones every non-tombstoned, non-pinned entity of an instance whose
+/// last_seen_generation is older than `minimum_generation`. Pinned entities
+/// (imported on demand) are never swept. Returns the number tombstoned.
 pub async fn tombstone_stale(
     pool: &PgPool,
     instance_id: Uuid,
@@ -217,7 +221,8 @@ pub async fn tombstone_stale(
         r#"
         update entities
         set tombstoned_at = now(), updated_at = now()
-        where instance_id = $1 and last_seen_generation < $2 and tombstoned_at is null
+        where instance_id = $1 and last_seen_generation < $2
+          and tombstoned_at is null and pinned = false
         "#,
     )
     .bind(instance_id)

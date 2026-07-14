@@ -62,7 +62,7 @@ async fn movie(pool: &PgPool, inst: Uuid, manifest: &Manifest, ext: &str, fields
         search: search::doc_for(kind, &fields),
         fields,
     };
-    store::upsert_entity(pool, inst, 1, &entity).await.unwrap()
+    store::upsert_entity(pool, inst, 1, &entity, false).await.unwrap()
 }
 
 async fn setup(pool: &PgPool) -> (Uuid, Manifest, Uuid) {
@@ -163,7 +163,7 @@ async fn cross_tracker_state_query(pool: PgPool) {
         fields: json!({ "title": "Severance" }),
         search: Default::default(),
     };
-    let show_id = store::upsert_entity(&pool, other, 1, &show).await.unwrap();
+    let show_id = store::upsert_entity(&pool, other, 1, &show, false).await.unwrap();
 
     let config = manifest.kinds[0].state.clone();
     let dune = store::get_by_external_id(&pool, inst, "m:1", false).await.unwrap().unwrap();

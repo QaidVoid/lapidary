@@ -25,6 +25,22 @@ export const api = {
     request(`/api/entities/${id}/tags/${encodeURIComponent(tag)}`, { method: 'DELETE' }),
   triggerSync: (id) => request(`/api/instances/${id}/sync`, { method: 'POST' }),
   runs: (id) => request(`/api/instances/${id}/runs`),
+  lookup: (id, q) => request(`/api/instances/${id}/lookup?q=${encodeURIComponent(q)}`),
+  importOne: (id, reference) =>
+    request(`/api/instances/${id}/import`, {
+      method: 'POST',
+      body: JSON.stringify({ reference }),
+    }),
+}
+
+/// Resolves the manifest-declared image field value for an entity, if any.
+export function imageOf(hit, manifests, instances) {
+  const instance = instances.find((i) => i.id === hit.instance_id)
+  const manifest = manifests.find((m) => m.id === instance?.plugin_id)
+  const kind = manifest?.kinds.find((k) => k.id === hit.kind)
+  const field = kind?.fields.find((f) => f.type === 'image')
+  const value = field ? hit.fields[field.id] : null
+  return value || null
 }
 
 /// Best-effort display title for an entity, from common field names.

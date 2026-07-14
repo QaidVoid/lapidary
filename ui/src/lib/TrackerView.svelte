@@ -3,21 +3,27 @@
   import { api } from './api.js'
   import Results from './Results.svelte'
 
-  let { instance, manifest } = $props()
+  let { instance, manifest, manifests, instances } = $props()
 
   let q = $state('')
   let kind = $state('')
   let activeFacets = $state({})
   let response = $state(null)
+  let candidates = $state(null)
+  let importing = $state('')
   let error = $state('')
 
   const facetFields = $derived(
     manifest.kinds.flatMap((k) => k.fields.filter((f) => f.facet).map((f) => f.id))
       .filter((v, i, a) => a.indexOf(v) === i)
   )
+  const offerLookup = $derived(
+    manifest.lookup && q && response && response.total < 3
+  )
 
   async function search() {
     error = ''
+    candidates = null
     const filters = Object.entries(activeFacets).map(([field, value]) => {
       const type = manifest.kinds.flatMap((k) => k.fields).find((f) => f.id === field)?.type
       const op = type === 'textlist' ? 'contains' : 'eq'
@@ -37,6 +43,28 @@
     }
   }
 
+  async function lookupSource() {
+    error = ''
+    try {
+      candidates = await api.lookup(instance.id, q)
+    } catch (e) {
+      error = e.message
+    }
+  }
+
+  async function importCandidate(reference) {
+    error = ''
+    importing = reference
+    try {
+      const entity = await api.importOne(instance.id, reference)
+      window.location.hash = `#/e/${entity.id}`
+    } catch (e) {
+      error = e.message
+    } finally {
+      importing = ''
+    }
+  }
+
   function toggleFacet(field, value) {
     if (activeFacets[field] === value) {
       const { [field]: _, ...rest } = activeFacets
@@ -53,6 +81,7 @@
     untrack(() => {
       activeFacets = {}
       q = ''
+      candidates = null
       search()
     })
   })
@@ -94,7 +123,39 @@
   </aside>
   <section>
     {#if response}
-      <Results items={response.items} total={response.total} />
+      <Results items={response.items} total={response.total} {manifests} {instances} />
+    {/if}
+
+    {#if offerLookup && !candidates}
+      <p>
+        <button class="primary" onclick={lookupSource}>
+          Search the {manifest.name} source for "{q}"
+        </button>
+      </p>
+    {/if}
+
+    {#if candidates}
+      <h3>From the source</h3>
+      {#if candidates.length === 0}
+        <p class="muted">The source found nothing either.</p>
+      {/if}
+      <div class="results">
+        {#each candidates as candidate (candidate.reference)}
+          <div class="hit candidate">
+            <div>
+              <span class="kind">{candidate.kind}</span>
+              <div>{candidate.title}{candidate.subtitle ? ` (${candidate.subtitle})` : ''}</div>
+            </div>
+            <button
+              class="primary"
+              disabled={importing === candidate.reference}
+              onclick={() => importCandidate(candidate.reference)}
+            >
+              {importing === candidate.reference ? 'Importing...' : 'Import'}
+            </button>
+          </div>
+        {/each}
+      </div>
     {/if}
   </section>
 </div>

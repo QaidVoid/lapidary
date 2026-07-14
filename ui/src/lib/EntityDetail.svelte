@@ -1,5 +1,5 @@
 <script>
-  import { api, titleOf } from './api.js'
+  import { api, imageOf, titleOf } from './api.js'
   import StateEditor from './StateEditor.svelte'
 
   let { entityId, manifests, instances } = $props()
@@ -7,12 +7,24 @@
   let detail = $state(null)
   let error = $state('')
 
-  const stateConfig = $derived.by(() => {
-    if (!detail) return null
+  const meta = $derived.by(() => {
+    if (!detail) return { stateConfig: null, imageFields: [] }
     const instance = instances.find((i) => i.id === detail.entity.instance_id)
     const manifest = manifests.find((m) => m.id === instance?.plugin_id)
-    return manifest?.kinds.find((k) => k.id === detail.entity.kind)?.state ?? null
+    const kind = manifest?.kinds.find((k) => k.id === detail.entity.kind)
+    return {
+      stateConfig: kind?.state ?? null,
+      imageFields: kind?.fields.filter((f) => f.type === 'image').map((f) => f.id) ?? [],
+    }
   })
+
+  const hero = $derived(
+    detail ? meta.imageFields.map((f) => detail.entity.fields[f]).find(Boolean) : null
+  )
+
+  function isUrl(value) {
+    return typeof value === 'string' && /^https?:\/\//.test(value)
+  }
 
   async function load() {
     error = ''
@@ -33,28 +45,41 @@
 
 {#if detail}
   <article class="detail">
-    <h2>
-      {titleOf(detail.entity.fields)}
-      <span class="muted">· {detail.entity.kind}</span>
-      {#if detail.entity.tombstoned_at}<span class="muted">· tombstoned</span>{/if}
-    </h2>
+    <div class="hero">
+      {#if hero}
+        <img class="poster" src={hero} alt={titleOf(detail.entity.fields)} />
+      {/if}
+      <div>
+        <h2>
+          {titleOf(detail.entity.fields)}
+          <span class="muted">· {detail.entity.kind}</span>
+          {#if detail.entity.tombstoned_at}<span class="muted">· tombstoned</span>{/if}
+        </h2>
 
-    <dl>
-      {#each Object.entries(detail.entity.fields) as [key, value] (key)}
-        {#if value !== null && value !== ''}
-          <dt>{key}</dt>
-          <dd>{Array.isArray(value) ? value.join(', ') : value}</dd>
-        {/if}
-      {/each}
-      <dt>external id</dt>
-      <dd class="muted">{detail.entity.external_id}</dd>
-    </dl>
+        <dl>
+          {#each Object.entries(detail.entity.fields) as [key, value] (key)}
+            {#if value !== null && value !== '' && !meta.imageFields.includes(key)}
+              <dt>{key}</dt>
+              <dd>
+                {#if isUrl(value)}
+                  <a href={value} target="_blank" rel="noreferrer">{value}</a>
+                {:else}
+                  {Array.isArray(value) ? value.join(', ') : value}
+                {/if}
+              </dd>
+            {/if}
+          {/each}
+          <dt>external id</dt>
+          <dd class="muted">{detail.entity.external_id}</dd>
+        </dl>
+      </div>
+    </div>
 
-    {#if stateConfig}
+    {#if meta.stateConfig}
       {#key entityId}
         <StateEditor
           {entityId}
-          {stateConfig}
+          stateConfig={meta.stateConfig}
           current={detail.state}
           tags={detail.tags}
           onchange={load}
@@ -65,11 +90,23 @@
     {#if detail.related.length > 0}
       <section class="related">
         <h3>Related</h3>
-        <div class="results">
+        <div class="cards">
           {#each detail.related as rel (`${rel.edge_kind}-${rel.id}`)}
-            <a class="hit" href={`#/e/${rel.id}`}>
-              <span class="kind">{rel.edge_kind} · {rel.kind}</span>
-              <div>{titleOf(rel.fields)}</div>
+            {@const relImage = imageOf(
+              { ...rel, instance_id: detail.entity.instance_id },
+              manifests,
+              instances
+            )}
+            <a class="card" href={`#/e/${rel.id}`}>
+              {#if relImage}
+                <img src={relImage} alt={titleOf(rel.fields)} loading="lazy" />
+              {:else}
+                <div class="placeholder">{titleOf(rel.fields).slice(0, 1)}</div>
+              {/if}
+              <div class="body">
+                <span class="kind">{rel.edge_kind} · {rel.kind}</span>
+                <div class="title">{titleOf(rel.fields)}</div>
+              </div>
             </a>
           {/each}
         </div>

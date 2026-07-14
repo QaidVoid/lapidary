@@ -46,7 +46,7 @@
 {#if error}<p class="error">{error}</p>{/if}
 
 {#if response}
-  <Results items={response.items} total={response.total} />
+  <Results items={response.items} total={response.total} {manifests} {instances} />
 {:else}
   {#if instances.length === 0}
     <p class="muted">
@@ -56,6 +56,6 @@
   {/if}
   {#if inProgress?.length > 0}
     <h2>In progress</h2>
-    <Results items={inProgress} total={inProgress.length} />
+    <Results items={inProgress} total={inProgress.length} {manifests} {instances} />
   {/if}
 {/if}

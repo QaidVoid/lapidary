@@ -50,7 +50,7 @@
   {:else if route.page === 'home'}
     <Home {manifests} {instances} />
   {:else if route.page === 'tracker' && currentInstance && currentManifest}
-    <TrackerView instance={currentInstance} manifest={currentManifest} />
+    <TrackerView instance={currentInstance} manifest={currentManifest} {manifests} {instances} />
   {:else if route.page === 'entity'}
     <EntityDetail entityId={route.id} {manifests} {instances} />
   {/if}

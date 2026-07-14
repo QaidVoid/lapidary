@@ -64,6 +64,19 @@ curl -X POST localhost:8480/api/instances/<id>/sync
 curl localhost:8480/api/instances/<id>/runs
 ```
 
+The movies plugin accepts a `lists` config (`popular`, `top_rated`, `trending`,
+`now_playing`; default popular). Anything not on the lists can be imported on
+demand: search inside the tracker in the UI and use "Search the source", or
+via the API:
+
+```sh
+curl "localhost:8480/api/instances/<id>/lookup?q=the+matrix"
+curl -X POST localhost:8480/api/instances/<id>/import \
+  -H 'content-type: application/json' -d '{"reference":"movie:603"}'
+```
+
+On-demand imports are pinned: catalog sweeps never remove them.
+
 ## Workspace layout
 
 - `crates/core`: storage, indexing, search, sync engine, tracking state

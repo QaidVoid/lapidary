@@ -10,6 +10,9 @@ state, all backed by a single Postgres database.
 Requirements: Rust, Docker, Bun.
 
 ```sh
+# one-time: env file (compose, the daemon, and sqlx tests all read it)
+cp .env.example .env
+
 # start Postgres only
 docker compose up -d postgres
 
@@ -17,7 +20,6 @@ docker compose up -d postgres
 cd ui && bun install && bun run build && cd ..
 
 # run the daemon locally against it
-export DATABASE_URL=postgres://lapidary:lapidary@localhost:5434/lapidary
 cargo run --bin lapidary
 ```
 
@@ -28,19 +30,39 @@ from `plugins/` (`LAPIDARY_PLUGINS_DIR` overrides).
 Tests need a running Postgres (`docker compose up -d postgres`):
 
 ```sh
-DATABASE_URL=postgres://lapidary:lapidary@localhost:5434/lapidary cargo test --workspace
+cargo test --workspace
 ```
 
 ## Deployment
 
-The full stack (daemon plus Postgres) runs from the compose file:
+The full stack (daemon plus Postgres) runs from the compose file on any small
+VPS (4 GB RAM is plenty):
 
 ```sh
 POSTGRES_PASSWORD=change-me docker compose --profile full up -d
 ```
 
 Tracking state is the only backup-critical data; catalog data can always be
-re-imported by plugins.
+re-imported by plugins. A `pg_dump` of the `entity_state`, `entity_tags`, and
+`users` tables is a complete backup.
+
+## Getting started
+
+Create a tracker instance and sync it:
+
+```sh
+# movies (Rust plugin, needs a TMDB API key)
+curl -X POST localhost:8480/api/instances -H 'content-type: application/json' \
+  -d '{"plugin_id":"movies","name":"my-movies","config":{"api_key":"<tmdb-key>","pages":2}}'
+
+# github PRs (Steel plugin from plugins/github.scm)
+curl -X POST localhost:8480/api/instances -H 'content-type: application/json' \
+  -d '{"plugin_id":"github","name":"my-prs","config":{"token":"<gh-token>","repos":["you/repo"]}}'
+
+# trigger a sync now (also runs on a schedule), then browse http://localhost:8480
+curl -X POST localhost:8480/api/instances/<id>/sync
+curl localhost:8480/api/instances/<id>/runs
+```
 
 ## Workspace layout
 

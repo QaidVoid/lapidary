@@ -7,5 +7,7 @@
 //! JSON-serializable so the contract can cross a language boundary.
 
 pub mod manifest;
+pub mod sync;
 
 pub use manifest::Manifest;
+pub use sync::{EntityIn, SearchDoc, SyncCtx, Tracker};

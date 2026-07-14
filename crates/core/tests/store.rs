@@ -2,15 +2,16 @@
 
 use lapidary_core::{schema, store};
 use lapidary_plugin_api::manifest::{Field, FieldType, Kind, Manifest, SearchWeight, StateConfig};
+use lapidary_plugin_api::{EntityIn, SearchDoc};
 use serde_json::json;
 use sqlx::PgPool;
 
-fn new_entity(kind: &str, external_id: &str, title: &str) -> store::NewEntity {
-    store::NewEntity {
+fn new_entity(kind: &str, external_id: &str, title: &str) -> EntityIn {
+    EntityIn {
         kind: kind.into(),
         external_id: external_id.into(),
         fields: json!({ "title": title }),
-        search: store::SearchDoc {
+        search: SearchDoc {
             high: title.into(),
             ..Default::default()
         },

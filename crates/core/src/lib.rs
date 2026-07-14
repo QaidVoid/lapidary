@@ -2,5 +2,6 @@
 //! state, all backed by a single Postgres database.
 
 pub mod db;
+pub mod registry;
 pub mod schema;
 pub mod store;

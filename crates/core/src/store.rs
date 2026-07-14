@@ -2,27 +2,10 @@
 //! relation queries, and tombstoning.
 
 use chrono::{DateTime, Utc};
+use lapidary_plugin_api::EntityIn;
 use serde_json::Value;
 use sqlx::PgPool;
 use uuid::Uuid;
-
-/// Weighted text for the entity's full-text document. The three buckets map
-/// to tsvector weights A/B/C.
-#[derive(Debug, Clone, Default)]
-pub struct SearchDoc {
-    pub high: String,
-    pub medium: String,
-    pub low: String,
-}
-
-/// An entity as a plugin produces it during sync.
-#[derive(Debug, Clone)]
-pub struct NewEntity {
-    pub kind: String,
-    pub external_id: String,
-    pub fields: Value,
-    pub search: SearchDoc,
-}
 
 /// A stored entity row.
 #[derive(Debug, Clone, sqlx::FromRow)]
@@ -55,7 +38,7 @@ pub async fn upsert_entity(
     pool: &PgPool,
     instance_id: Uuid,
     generation: i64,
-    entity: &NewEntity,
+    entity: &EntityIn,
 ) -> Result<Uuid, sqlx::Error> {
     let (id,): (Uuid,) = sqlx::query_as(
         r#"

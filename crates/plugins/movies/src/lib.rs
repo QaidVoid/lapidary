@@ -12,13 +12,13 @@ use lapidary_plugin_api::manifest::*;
 use lapidary_plugin_api::sync::{HttpRequest, SyncCtx, SyncError};
 use lapidary_plugin_api::{Candidate, EntityIn, SearchDoc, Tracker};
 use serde_json::{json, Value};
-use std::collections::HashMap;
 
 /// The movies/TV tracker.
 pub struct MoviesPlugin;
 
 const DEFAULT_BASE_URL: &str = "https://api.themoviedb.org/3";
 const IMAGE_BASE_URL: &str = "https://image.tmdb.org/t/p/w342";
+const BACKDROP_BASE_URL: &str = "https://image.tmdb.org/t/p/w780";
 const CAST_LIMIT: usize = 10;
 const ALLOWED_LISTS: [&str; 4] = ["popular", "top_rated", "trending", "now_playing"];
 
@@ -62,6 +62,7 @@ fn media_fields() -> Vec<Field> {
             search: SearchWeight::None,
         },
         image_field("poster"),
+        image_field("backdrop"),
         text_field("trailer", SearchWeight::None),
         Field {
             id: "original_language".into(),
@@ -70,10 +71,30 @@ fn media_fields() -> Vec<Field> {
             sort: false,
             search: SearchWeight::None,
         },
+        Field {
+            id: "rating".into(),
+            field_type: FieldType::Number,
+            facet: false,
+            sort: true,
+            search: SearchWeight::None,
+        },
+        number_field("runtime"),
+        number_field("seasons"),
+        number_field("episodes"),
     ]
 }
 
-fn viewing_state() -> StateConfig {
+fn number_field(id: &str) -> Field {
+    Field {
+        id: id.into(),
+        field_type: FieldType::Number,
+        facet: false,
+        sort: false,
+        search: SearchWeight::None,
+    }
+}
+
+fn viewing_state(progress: ProgressKind) -> StateConfig {
     StateConfig {
         status: vec![
             "plan-to-watch".into(),
@@ -82,7 +103,7 @@ fn viewing_state() -> StateConfig {
             "dropped".into(),
         ],
         rating: Some((1, 10)),
-        progress: true,
+        progress,
         notes: true,
         tags: true,
         custom: vec![],
@@ -122,8 +143,19 @@ impl Tracker for MoviesPlugin {
                     .into(),
             ),
             kinds: vec![
-                Kind { id: "movie".into(), fields: media_fields(), state: viewing_state(), primary: true },
-                Kind { id: "show".into(), fields: media_fields(), state: viewing_state(), primary: true },
+                // Movies are watched or not; shows track season/episode.
+                Kind {
+                    id: "movie".into(),
+                    fields: media_fields(),
+                    state: viewing_state(ProgressKind::None),
+                    primary: true,
+                },
+                Kind {
+                    id: "show".into(),
+                    fields: media_fields(),
+                    state: viewing_state(ProgressKind::SeasonEpisode),
+                    primary: true,
+                },
                 Kind {
                     id: "episode".into(),
                     fields: vec![
@@ -223,8 +255,6 @@ impl Tracker for MoviesPlugin {
         for list in &lists {
             list_paths(list)?;
         }
-        let movie_genres = tmdb.genres(ctx, "movie").await?;
-        let tv_genres = tmdb.genres(ctx, "tv").await?;
 
         // Resume at list granularity: {"list": N} points at the next list.
         let start = ctx
@@ -236,8 +266,8 @@ impl Tracker for MoviesPlugin {
         for (index, list) in lists.iter().enumerate().skip(start) {
             let (movie_path, tv_path) = list_paths(list)?;
             for page in 1..=tmdb.pages {
-                tmdb.sync_list_page(ctx, "movie", &movie_path, page, &movie_genres).await?;
-                tmdb.sync_list_page(ctx, "tv", &tv_path, page, &tv_genres).await?;
+                tmdb.sync_list_page(ctx, "movie", &movie_path, page).await?;
+                tmdb.sync_list_page(ctx, "tv", &tv_path, page).await?;
             }
             ctx.checkpoint(json!({ "list": index + 1 })).await?;
         }
@@ -289,16 +319,8 @@ impl Tracker for MoviesPlugin {
             .filter(|(m, id)| (*m == "movie" || *m == "tv") && id.parse::<i64>().is_ok())
             .ok_or_else(|| SyncError(format!("bad reference `{reference}`")))?;
         let detail = tmdb.get(ctx, &format!("{media}/{tmdb_id}")).await?;
-
-        // Detail responses carry genres inline as [{id, name}].
-        let genres: Vec<String> = detail["genres"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter_map(|g| g["name"].as_str().map(str::to_owned))
-            .collect();
         let tmdb_id: i64 = tmdb_id.parse().expect("validated above");
-        tmdb.upsert_title(ctx, media, tmdb_id, &detail, genres).await
+        tmdb.upsert_title(ctx, media, tmdb_id, &detail).await
     }
 }
 
@@ -345,75 +367,76 @@ impl Tmdb {
             .map_err(|e| SyncError(format!("bad JSON from {url}: {e}")))
     }
 
-    async fn genres(
-        &self,
-        ctx: &mut dyn SyncCtx,
-        media: &str,
-    ) -> Result<HashMap<i64, String>, SyncError> {
-        let body = self.get(ctx, &format!("genre/{media}/list")).await?;
-        let mut map = HashMap::new();
-        for genre in body["genres"].as_array().into_iter().flatten() {
-            if let (Some(id), Some(name)) = (genre["id"].as_i64(), genre["name"].as_str()) {
-                map.insert(id, name.to_owned());
-            }
-        }
-        Ok(map)
-    }
-
     async fn sync_list_page(
         &self,
         ctx: &mut dyn SyncCtx,
         media: &str,
         path: &str,
         page: i64,
-        genres: &HashMap<i64, String>,
     ) -> Result<(), SyncError> {
         let body = self.get(ctx, &format!("{path}?page={page}")).await?;
-        let items = body["results"].as_array().cloned().unwrap_or_default();
-        for item in items {
-            let Some(tmdb_id) = item["id"].as_i64() else { continue };
-            // List items carry genre_ids; resolve through the genre map.
-            let genre_names: Vec<String> = item["genre_ids"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .filter_map(|id| id.as_i64())
-                .filter_map(|id| genres.get(&id).cloned())
-                .collect();
-            self.upsert_title(ctx, media, tmdb_id, &item, genre_names).await?;
+        let ids: Vec<i64> = body["results"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|item| item["id"].as_i64())
+            .collect();
+        for tmdb_id in ids {
+            // Detail carries genres, rating, runtime, and season extents that
+            // list items lack.
+            let detail = self.get(ctx, &format!("{media}/{tmdb_id}")).await?;
+            self.upsert_title(ctx, media, tmdb_id, &detail).await?;
         }
         Ok(())
     }
 
-    /// Shared by list sync and on-demand import: upserts the title entity,
-    /// then its cast (people, characters, edges) and trailer.
+    /// Shared by list sync and on-demand import: upserts the title entity
+    /// from its TMDB detail document, then its cast and trailer.
     async fn upsert_title(
         &self,
         ctx: &mut dyn SyncCtx,
         media: &str,
         tmdb_id: i64,
-        item: &Value,
-        genres: Vec<String>,
+        detail: &Value,
     ) -> Result<String, SyncError> {
         let kind = if media == "movie" { "movie" } else { "show" };
         let external_id = format!("tmdb:{media}:{tmdb_id}");
-        let (title, date) = title_and_date(item, media);
+        let (title, date) = title_and_date(detail, media);
         let year = date.get(0..4).and_then(|y| y.parse::<i64>().ok());
+        let genres: Vec<String> = detail["genres"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|g| g["name"].as_str().map(str::to_owned))
+            .collect();
         let trailer = self.trailer(ctx, media, tmdb_id).await?;
+
+        let mut fields = json!({
+            "title": title,
+            "synopsis": detail["overview"].as_str().unwrap_or(""),
+            "year": year,
+            "genres": genres,
+            "release_date": date,
+            "poster": image_url(detail["poster_path"].as_str()),
+            "backdrop": match detail["backdrop_path"].as_str() {
+                Some(p) if !p.is_empty() => format!("{BACKDROP_BASE_URL}{p}"),
+                _ => String::new(),
+            },
+            "trailer": trailer,
+            "original_language": detail["original_language"].as_str().unwrap_or(""),
+            "rating": detail["vote_average"].as_f64().map(|v| (v * 10.0).round() / 10.0),
+        });
+        if media == "movie" {
+            fields["runtime"] = detail["runtime"].clone();
+        } else {
+            fields["seasons"] = detail["number_of_seasons"].clone();
+            fields["episodes"] = detail["number_of_episodes"].clone();
+        }
 
         ctx.upsert(EntityIn {
             kind: kind.into(),
             external_id: external_id.clone(),
-            fields: json!({
-                "title": title,
-                "synopsis": item["overview"].as_str().unwrap_or(""),
-                "year": year,
-                "genres": genres,
-                "release_date": date,
-                "poster": image_url(item["poster_path"].as_str()),
-                "trailer": trailer,
-                "original_language": item["original_language"].as_str().unwrap_or(""),
-            }),
+            fields,
             search: SearchDoc::default(),
         })
         .await?;

@@ -135,9 +135,9 @@ pub struct StateConfig {
     /// Rating scale as (min, max); `None` disables the rating primitive.
     #[serde(default)]
     pub rating: Option<(i32, i32)>,
-    /// Whether the progress primitive applies.
+    /// Shape of the progress primitive for this kind.
     #[serde(default)]
-    pub progress: bool,
+    pub progress: ProgressKind,
     /// Whether notes and tags apply (they usually do).
     #[serde(default)]
     pub notes: bool,
@@ -146,6 +146,19 @@ pub struct StateConfig {
     /// Custom scalar state fields (tier 2). Scalars only, by contract.
     #[serde(default)]
     pub custom: Vec<CustomStateField>,
+}
+
+/// Declared shape of the progress primitive.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ProgressKind {
+    /// Progress does not apply (movies, PRs).
+    #[default]
+    None,
+    /// A single position number (page, chapter, minute).
+    Number,
+    /// Season and episode position.
+    SeasonEpisode,
 }
 
 /// A tier-2 custom state field. Restricted to scalar types.

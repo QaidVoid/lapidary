@@ -50,6 +50,41 @@ async fn fake_tmdb() -> String {
         )
         .route("/tv/top_rated", get(empty))
         .route(
+            "/movie/438631",
+            get(|| async {
+                Json(json!({
+                    "id": 438631, "title": "Dune", "overview": "Desert planet politics",
+                    "release_date": "2021-09-15", "poster_path": "/dune.jpg",
+                    "backdrop_path": "/dune-back.jpg", "original_language": "en",
+                    "genres": [{ "id": 878, "name": "Science Fiction" }],
+                    "vote_average": 7.812, "runtime": 155
+                }))
+            }),
+        )
+        .route(
+            "/tv/4815",
+            get(|| async {
+                Json(json!({
+                    "id": 4815, "name": "Lost", "overview": "Plane crash island mysteries",
+                    "first_air_date": "2004-09-22", "poster_path": "/lost.jpg",
+                    "backdrop_path": "/lost-back.jpg", "original_language": "en",
+                    "genres": [{ "id": 18, "name": "Drama" }],
+                    "vote_average": 8.0, "number_of_seasons": 6, "number_of_episodes": 121
+                }))
+            }),
+        )
+        .route(
+            "/movie/278",
+            get(|| async {
+                Json(json!({
+                    "id": 278, "title": "The Shawshank Redemption", "overview": "Hope in prison",
+                    "release_date": "1994-09-23", "poster_path": "/shawshank.jpg",
+                    "genres": [], "vote_average": 8.7, "runtime": 142,
+                    "original_language": "en"
+                }))
+            }),
+        )
+        .route(
             "/movie/438631/credits",
             get(|| async {
                 Json(json!({ "cast": [{
@@ -162,7 +197,17 @@ async fn import_facets_hop_and_progress(pool: PgPool) {
     assert_eq!(dune.fields["year"], 2021);
     assert_eq!(dune.fields["genres"], json!(["Science Fiction"]));
     assert_eq!(dune.fields["poster"], "https://image.tmdb.org/t/p/w342/dune.jpg");
+    assert_eq!(dune.fields["backdrop"], "https://image.tmdb.org/t/p/w780/dune-back.jpg");
     assert_eq!(dune.fields["trailer"], "https://www.youtube.com/watch?v=n9xhJrPXop4");
+    assert_eq!(dune.fields["rating"], 7.8, "community rating rounded to one decimal");
+    assert_eq!(dune.fields["runtime"], 155);
+
+    let lost_extent = store::get_by_external_id(&pool, inst, "tmdb:tv:4815", false)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(lost_extent.fields["seasons"], 6, "shows carry their extent");
+    assert_eq!(lost_extent.fields["episodes"], 121);
 
     // Faceted browse on year and genres.
     let request = query::SearchRequest {

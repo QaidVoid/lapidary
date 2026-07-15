@@ -5,7 +5,7 @@
 //! in the sync engine can reach these tables.
 
 use chrono::{DateTime, Utc};
-use lapidary_plugin_api::manifest::{CustomStateType, StateConfig};
+use lapidary_plugin_api::manifest::{CustomStateType, ProgressKind, StateConfig};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use sqlx::PgPool;
@@ -57,8 +57,27 @@ pub fn validate(config: &StateConfig, input: &StateInput) -> Result<(), StateErr
             return Err(StateError::RatingOutOfRange { rating, min, max });
         }
     }
-    if input.progress.is_some() && !config.progress {
-        return Err(StateError::NotEnabled("progress"));
+    if let Some(progress) = &input.progress {
+        match config.progress {
+            ProgressKind::None => return Err(StateError::NotEnabled("progress")),
+            ProgressKind::Number => {
+                if !progress.is_number() {
+                    return Err(StateError::InvalidProgress { expected: "a number" });
+                }
+            }
+            ProgressKind::SeasonEpisode => {
+                let ok = progress.as_object().is_some_and(|o| {
+                    o.len() == 2
+                        && o.get("season").is_some_and(Value::is_number)
+                        && o.get("episode").is_some_and(Value::is_number)
+                });
+                if !ok {
+                    return Err(StateError::InvalidProgress {
+                        expected: "an object with numeric season and episode",
+                    });
+                }
+            }
+        }
     }
     if input.notes.is_some() && !config.notes {
         return Err(StateError::NotEnabled("notes"));
@@ -198,6 +217,67 @@ pub async fn tags(pool: &PgPool, user_id: Uuid, entity_id: Uuid) -> Result<Vec<S
     Ok(rows.into_iter().map(|(t,)| t).collect())
 }
 
+/// Per-instance tracking stats for one user.
+#[derive(Debug, Clone, Serialize)]
+pub struct InstanceStats {
+    pub instance_id: Uuid,
+    pub name: String,
+    /// The user's tracked-entity counts by status.
+    pub statuses: std::collections::BTreeMap<String, i64>,
+    /// Catalog totals by kind (tombstoned excluded).
+    pub kinds: std::collections::BTreeMap<String, i64>,
+}
+
+/// Counts the user's tracked entities by status and the catalog by kind,
+/// per instance.
+pub async fn stats(pool: &PgPool, user_id: Uuid) -> Result<Vec<InstanceStats>, sqlx::Error> {
+    let mut by_instance: std::collections::BTreeMap<Uuid, InstanceStats> =
+        sqlx::query_as::<_, (Uuid, String)>("select id, name from tracker_instances order by name")
+            .fetch_all(pool)
+            .await?
+            .into_iter()
+            .map(|(instance_id, name)| {
+                (instance_id, InstanceStats {
+                    instance_id,
+                    name,
+                    statuses: Default::default(),
+                    kinds: Default::default(),
+                })
+            })
+            .collect();
+
+    let status_rows: Vec<(Uuid, String, i64)> = sqlx::query_as(
+        r#"
+        select e.instance_id, s.status, count(*)
+        from entity_state s join entities e on e.id = s.entity_id
+        where s.user_id = $1 and s.status is not null
+        group by 1, 2
+        "#,
+    )
+    .bind(user_id)
+    .fetch_all(pool)
+    .await?;
+    for (instance_id, status, count) in status_rows {
+        if let Some(entry) = by_instance.get_mut(&instance_id) {
+            entry.statuses.insert(status, count);
+        }
+    }
+
+    let kind_rows: Vec<(Uuid, String, i64)> = sqlx::query_as(
+        "select instance_id, kind, count(*) from entities \
+         where tombstoned_at is null group by 1, 2",
+    )
+    .fetch_all(pool)
+    .await?;
+    for (instance_id, kind, count) in kind_rows {
+        if let Some(entry) = by_instance.get_mut(&instance_id) {
+            entry.kinds.insert(kind, count);
+        }
+    }
+
+    Ok(by_instance.into_values().collect())
+}
+
 /// Resolves a username to its user id.
 pub async fn user_by_name(pool: &PgPool, username: &str) -> Result<Option<Uuid>, sqlx::Error> {
     let row: Option<(Uuid,)> = sqlx::query_as("select id from users where username = $1")
@@ -216,6 +296,8 @@ pub enum StateError {
     InvalidStatus(String),
     #[error("rating {rating} outside scale {min}..{max}")]
     RatingOutOfRange { rating: f64, min: i32, max: i32 },
+    #[error("progress must be {expected}")]
+    InvalidProgress { expected: &'static str },
     #[error("unknown custom state field `{0}`")]
     UnknownCustomField(String),
     #[error("invalid value for custom state field `{field}`: {value}")]

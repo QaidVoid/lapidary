@@ -27,6 +27,7 @@ pub fn router(state: AppState, ui_dist: &str) -> Router {
     Router::new()
         .route("/healthz", get(|| async { "ok" }))
         .route("/api/manifests", get(list_manifests))
+        .route("/api/stats", get(stats))
         .route("/api/instances", get(list_instances).post(create_instance))
         .route("/api/instances/{id}/sync", post(trigger_sync))
         .route("/api/instances/{id}/runs", get(list_runs))
@@ -273,6 +274,14 @@ async fn delete_tag(
     let user = resolve_user(&app.pool, &headers).await?;
     state::remove_tag(&app.pool, user, id, &tag).await.map_err(internal)?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+async fn stats(
+    State(app): State<AppState>,
+    headers: HeaderMap,
+) -> Result<Json<Vec<state::InstanceStats>>, ApiError> {
+    let user = resolve_user(&app.pool, &headers).await?;
+    Ok(Json(state::stats(&app.pool, user).await.map_err(internal)?))
 }
 
 async fn search(

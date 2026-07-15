@@ -2,7 +2,7 @@
 
 use lapidary_core::state::{self, StateError, StateInput};
 use lapidary_core::store::{self, DeleteError};
-use lapidary_plugin_api::manifest::{CustomStateField, CustomStateType, StateConfig};
+use lapidary_plugin_api::manifest::{CustomStateField, CustomStateType, ProgressKind, StateConfig};
 use lapidary_plugin_api::{EntityIn, SearchDoc};
 use serde_json::{json, Map};
 use sqlx::PgPool;
@@ -12,7 +12,7 @@ fn viewing_config() -> StateConfig {
     StateConfig {
         status: vec!["plan-to-watch".into(), "watching".into(), "completed".into()],
         rating: Some((1, 10)),
-        progress: true,
+        progress: ProgressKind::SeasonEpisode,
         notes: true,
         tags: true,
         custom: vec![
@@ -69,6 +69,12 @@ async fn primitive_validation(pool: PgPool) {
     assert!(matches!(
         state::set_state(&pool, &disabled, user, entity, &any_status).await,
         Err(StateError::NotEnabled("status"))
+    ));
+
+    let bad_shape = StateInput { progress: Some(json!(42)), ..Default::default() };
+    assert!(matches!(
+        state::set_state(&pool, &config, user, entity, &bad_shape).await,
+        Err(StateError::InvalidProgress { .. })
     ));
 
     let ok = StateInput {
@@ -184,4 +190,17 @@ async fn hard_delete_guarded_by_state(pool: PgPool) {
     };
     let loose_id = store::upsert_entity(&pool, inst, 1, &loose, false).await.unwrap();
     assert!(store::hard_delete_entity(&pool, loose_id).await.unwrap());
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn stats_count_statuses_and_kinds(pool: PgPool) {
+    let (entity, user) = setup(&pool).await;
+    let config = viewing_config();
+    let input = StateInput { status: Some("watching".into()), ..Default::default() };
+    state::set_state(&pool, &config, user, entity, &input).await.unwrap();
+
+    let stats = state::stats(&pool, user).await.unwrap();
+    assert_eq!(stats.len(), 1);
+    assert_eq!(stats[0].statuses.get("watching"), Some(&1));
+    assert_eq!(stats[0].kinds.get("show"), Some(&1));
 }

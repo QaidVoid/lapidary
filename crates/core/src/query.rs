@@ -121,6 +121,7 @@ pub struct SearchHit {
     pub fields: Value,
     pub rank: Option<f32>,
     pub status: Option<String>,
+    pub rating: Option<f64>,
     pub progress: Option<Value>,
     #[serde(skip)]
     pub total: i64,
@@ -164,13 +165,9 @@ pub async fn search(
     }
 
     let mut qb = QueryBuilder::new(
-        "select e.id, e.instance_id, e.kind, e.external_id, e.fields, count(*) over() as total, ",
+        "select e.id, e.instance_id, e.kind, e.external_id, e.fields, count(*) over() as total, \
+         s.status, s.rating::float8 as rating, s.progress, ",
     );
-    if request.state.is_empty() {
-        qb.push("null::text as status, null::jsonb as progress, ");
-    } else {
-        qb.push("s.status, s.progress, ");
-    }
     match request.q.as_deref().and_then(prefix_tsquery) {
         Some(tsquery) => {
             qb.push("ts_rank_cd(e.search, to_tsquery('english', ")
@@ -224,10 +221,10 @@ fn push_conditions(
     request: &SearchRequest,
     scope: Option<&Manifest>,
 ) -> Result<(), QueryError> {
-    if !request.state.is_empty() {
-        qb.push(" inner join entity_state s on s.entity_id = e.id and s.user_id = ")
-            .push_bind(user_id);
-    }
+    // Always join the requester's state so tracked-ness is visible on every
+    // hit; state filters below turn this into inner-join semantics.
+    qb.push(" left join entity_state s on s.entity_id = e.id and s.user_id = ")
+        .push_bind(user_id);
     qb.push(" where e.tombstoned_at is null");
 
     if let Some(instance_id) = request.instance_id {

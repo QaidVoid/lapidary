@@ -314,6 +314,14 @@ async fn cross_tracker_state_query(pool: PgPool) {
         "state-aware hits carry the user's status"
     );
 
+    // State rides along on plain, unfiltered browses too.
+    let request = query::SearchRequest { q: Some("dune".into()), ..Default::default() };
+    let response = query::search(&pool, None, user, &request).await.unwrap();
+    let dune_hit = response.items.iter().find(|h| h.fields["title"] == "Dune").unwrap();
+    assert_eq!(dune_hit.status.as_deref(), Some("watching"));
+    let arrival = response.items.iter().find(|h| h.fields["title"] == "Arrival").unwrap();
+    assert_eq!(arrival.status, None, "untracked hits carry no status");
+
     // Narrowed by tag.
     let request = query::SearchRequest {
         state: query::StateFilter {

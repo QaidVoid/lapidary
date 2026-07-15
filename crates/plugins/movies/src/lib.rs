@@ -174,8 +174,22 @@ impl Tracker for MoviesPlugin {
                             sort: true,
                             search: SearchWeight::None,
                         },
+                        Field {
+                            id: "air_date".into(),
+                            field_type: FieldType::Date,
+                            facet: false,
+                            sort: true,
+                            search: SearchWeight::None,
+                        },
+                        text_field("synopsis", SearchWeight::None),
+                        image_field("still"),
                     ],
-                    state: StateConfig { notes: true, tags: true, ..Default::default() },
+                    state: StateConfig {
+                        status: vec!["watched".into()],
+                        notes: true,
+                        tags: true,
+                        ..Default::default()
+                    },
                     primary: false,
                 },
                 Kind {
@@ -442,7 +456,45 @@ impl Tmdb {
         .await?;
 
         self.sync_credits(ctx, media, tmdb_id, &external_id).await?;
+        if media == "tv" {
+            let seasons = detail["number_of_seasons"].as_i64().unwrap_or(0).clamp(0, 30);
+            self.sync_episodes(ctx, tmdb_id, &external_id, seasons).await?;
+        }
         Ok(external_id)
+    }
+
+    /// Imports every episode of a show, one season call each, linked
+    /// part-of the show.
+    async fn sync_episodes(
+        &self,
+        ctx: &mut dyn SyncCtx,
+        tmdb_id: i64,
+        show_external_id: &str,
+        seasons: i64,
+    ) -> Result<(), SyncError> {
+        for season_number in 1..=seasons {
+            let body = self.get(ctx, &format!("tv/{tmdb_id}/season/{season_number}")).await?;
+            for ep in body["episodes"].as_array().into_iter().flatten() {
+                let Some(ep_id) = ep["id"].as_i64() else { continue };
+                let episode_external = format!("tmdb:episode:{ep_id}");
+                ctx.upsert(EntityIn {
+                    kind: "episode".into(),
+                    external_id: episode_external.clone(),
+                    fields: json!({
+                        "title": ep["name"].as_str().unwrap_or("(untitled)"),
+                        "season": season_number,
+                        "episode": ep["episode_number"],
+                        "air_date": ep["air_date"].as_str().unwrap_or(""),
+                        "synopsis": ep["overview"].as_str().unwrap_or(""),
+                        "still": image_url(ep["still_path"].as_str()),
+                    }),
+                    search: SearchDoc::default(),
+                })
+                .await?;
+                ctx.link(&episode_external, "part-of", show_external_id).await?;
+            }
+        }
+        Ok(())
     }
 
     /// First YouTube trailer for the title, or empty.

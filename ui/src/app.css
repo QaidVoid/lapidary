@@ -278,3 +278,15 @@ h2 { font-size: 1.1rem; }
 .small { font-size: 0.82rem; }
 .attribution { margin-top: 2rem; border-top: 1px solid var(--border); padding-top: 0.5rem; }
 .attribution p { margin: 0.2rem 0; }
+
+.episodes { margin-bottom: 1.5rem; }
+.episode-list { display: flex; flex-direction: column; }
+.episode-row {
+  display: flex; gap: 0.7rem; align-items: baseline; padding: 0.4rem 0.5rem;
+  border-bottom: 1px solid var(--border); cursor: pointer;
+}
+.episode-row:hover { background: var(--card); }
+.episode-row .epnum { min-width: 2.4rem; font-variant-numeric: tabular-nums; }
+.episode-row a { color: inherit; text-decoration: none; flex: 1; }
+.episode-row a:hover { color: var(--accent); }
+.stepper .pos.wide { min-width: auto; padding: 0 0.4rem; }

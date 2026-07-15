@@ -8,6 +8,8 @@
   let detail = $state(null)
   let error = $state('')
   let filmography = $state(null)
+  let episodes = $state(null)
+  let selectedSeason = $state(1)
 
   const meta = $derived.by(() => {
     if (!detail) return { stateConfig: null, kind: null, imageFields: [], supporting: false, primaryKinds: [] }
@@ -17,14 +19,32 @@
     const declaredPrimary = manifest?.kinds.filter((k) => k.primary).map((k) => k.id) ?? []
     const primaryKinds =
       declaredPrimary.length > 0 ? declaredPrimary : (manifest?.kinds.map((k) => k.id) ?? [])
+    // A supporting kind carrying numeric season and episode fields is the
+    // tracker's episode kind (documented plugin-UI convention).
+    const episodeKind = manifest?.kinds.find(
+      (k) =>
+        !primaryKinds.includes(k.id) &&
+        k.fields.some((f) => f.id === 'season' && f.type === 'number') &&
+        k.fields.some((f) => f.id === 'episode' && f.type === 'number')
+    )
     return {
       stateConfig: kind?.state ?? null,
       kind,
       imageFields: kind?.fields.filter((f) => f.type === 'image').map((f) => f.id) ?? [],
       supporting: kind ? !primaryKinds.includes(kind.id) : false,
       primaryKinds,
+      episodeKindId: episodeKind?.id ?? null,
     }
   })
+
+  const seasons = $derived(
+    [...new Set((episodes ?? []).map((ep) => ep.fields.season))].sort((a, b) => a - b)
+  )
+  const seasonEpisodes = $derived(
+    (episodes ?? [])
+      .filter((ep) => ep.fields.season === selectedSeason)
+      .sort((a, b) => a.fields.episode - b.fields.episode)
+  )
 
   const fields = $derived(detail?.entity.fields ?? {})
   const poster = $derived(
@@ -71,7 +91,9 @@
       if (!groups.has(rel.kind)) groups.set(rel.kind, [])
       groups.get(rel.kind).push(rel)
     }
-    return [...groups.entries()].map(([kind, items]) => ({ kind, label: labelFor(kind), items }))
+    return [...groups.entries()]
+      .filter(([kind]) => kind !== meta.episodeKindId)
+      .map(([kind, items]) => ({ kind, label: labelFor(kind), items }))
   })
 
   function formatRuntime(minutes) {
@@ -110,6 +132,68 @@
       window.location.hash = '#/'
     } catch (e) {
       toast(e.message, 'error')
+    }
+  }
+
+  $effect(() => {
+    if (!detail || meta.supporting || !meta.episodeKindId) {
+      episodes = null
+      return
+    }
+    api
+      .search({
+        instance_id: detail.entity.instance_id,
+        kind: meta.episodeKindId,
+        related_to: detail.entity.id,
+        limit: 500,
+      })
+      .then((r) => {
+        episodes = r.items.sort(
+          (a, b) => a.fields.season - b.fields.season || a.fields.episode - b.fields.episode
+        )
+        selectedSeason = detail.state?.progress?.season ?? episodes[0]?.fields.season ?? 1
+      })
+      .catch(() => (episodes = null))
+  })
+
+  /// Episode checkmarks are the source of truth; show progress mirrors the
+  /// furthest watched episode.
+  async function toggleWatched(ep, watched) {
+    const previous = ep.status
+    ep.status = watched ? 'watched' : null
+    try {
+      await api.setState(ep.id, { status: watched ? 'watched' : '' })
+      await syncShowProgress()
+    } catch (e) {
+      ep.status = previous
+      toast(e.message, 'error')
+    }
+  }
+
+  async function syncShowProgress() {
+    let best = { season: 1, episode: 0 }
+    for (const ep of episodes) {
+      if (ep.status !== 'watched') continue
+      const s = ep.fields.season
+      const e = ep.fields.episode
+      if (s > best.season || (s === best.season && e > best.episode)) best = { season: s, episode: e }
+    }
+    const patch = { progress: best }
+    if (!detail.state?.status && meta.stateConfig?.status.includes('watching')) {
+      patch.status = 'watching'
+    }
+    await api.setState(entityId, patch)
+    load()
+  }
+
+  function advance() {
+    const next = episodes.find((ep) => ep.status !== 'watched')
+    if (next) {
+      selectedSeason = next.fields.season
+      toggleWatched(next, true)
+      toast(`Watched S${next.fields.season} E${next.fields.episode}`)
+    } else {
+      toast('All caught up')
     }
   }
 
@@ -173,12 +257,40 @@
                 tags={detail.tags}
                 entityFields={fields}
                 onchange={load}
+                onAdvance={episodes?.length ? advance : null}
               />
             {/key}
           {/if}
         </div>
       </div>
     </div>
+
+    {#if episodes?.length > 0}
+      <section class="episodes">
+        <h3>Episodes</h3>
+        <nav class="tabs">
+          {#each seasons as season (season)}
+            <button class:active={selectedSeason === season} onclick={() => (selectedSeason = season)}>
+              S{season}
+            </button>
+          {/each}
+        </nav>
+        <div class="episode-list">
+          {#each seasonEpisodes as ep (ep.id)}
+            <label class="episode-row">
+              <input
+                type="checkbox"
+                checked={ep.status === 'watched'}
+                onchange={(e) => toggleWatched(ep, e.target.checked)}
+              />
+              <span class="epnum muted">E{ep.fields.episode}</span>
+              <a href={`#/e/${ep.id}`}>{ep.fields.title}</a>
+              <span class="muted small">{ep.fields.air_date}</span>
+            </label>
+          {/each}
+        </div>
+      </section>
+    {/if}
 
     {#if filmography?.length > 0}
       <section class="related">

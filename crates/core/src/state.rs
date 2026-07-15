@@ -42,11 +42,14 @@ pub struct EntityState {
 /// Validates `input` against the kind's state config.
 pub fn validate(config: &StateConfig, input: &StateInput) -> Result<(), StateError> {
     if let Some(status) = &input.status {
-        if config.status.is_empty() {
-            return Err(StateError::NotEnabled("status"));
-        }
-        if !config.status.contains(status) {
-            return Err(StateError::InvalidStatus(status.clone()));
+        // Empty string is the "clear status" sentinel.
+        if !status.is_empty() {
+            if config.status.is_empty() {
+                return Err(StateError::NotEnabled("status"));
+            }
+            if !config.status.contains(status) {
+                return Err(StateError::InvalidStatus(status.clone()));
+            }
         }
     }
     if let Some(rating) = input.rating {
@@ -121,7 +124,8 @@ pub async fn set_state(
             (user_id, entity_id, status, rating, progress, notes, custom, started_at, finished_at)
         values ($1, $2, $3, $4, $5, $6, coalesce($7, '{}'::jsonb), $8, $9)
         on conflict (user_id, entity_id) do update set
-            status = coalesce($3, entity_state.status),
+            status = case when $3 = '' then null
+                          else coalesce($3, entity_state.status) end,
             rating = coalesce($4, entity_state.rating),
             progress = coalesce($5, entity_state.progress),
             notes = coalesce($6, entity_state.notes),

@@ -2,7 +2,10 @@
   import { api } from './api.js'
   import { toast } from './toast.svelte.js'
 
-  let { entityId, stateConfig, current, tags: initialTags, entityFields = {}, onchange } = $props()
+  let {
+    entityId, stateConfig, current, tags: initialTags,
+    entityFields = {}, onchange, onAdvance = null,
+  } = $props()
 
   let status = $state(current?.status ?? '')
   let rating = $state(current?.rating ?? 0)
@@ -43,12 +46,6 @@
   function setRating(value) {
     rating = value
     save({ rating: value }, `Rated ${value}/${starMax}`)
-  }
-
-  function bumpSeason(delta) {
-    season = Math.max(1, Number(season) + delta)
-    if (maxSeason) season = Math.min(season, maxSeason)
-    saveProgress()
   }
 
   function bumpEpisode(delta) {
@@ -145,12 +142,12 @@
 
       {#if stateConfig.progress === 'season_episode'}
         <span class="stepper" aria-label="progress">
-          <button onclick={() => bumpSeason(-1)} aria-label="previous season">−</button>
-          <span class="pos">S{season}</span>
-          <button onclick={() => bumpSeason(1)} aria-label="next season">+</button>
-          <button onclick={() => bumpEpisode(-1)} aria-label="previous episode">−</button>
-          <span class="pos">E{episode}</span>
-          <button class="advance" onclick={() => bumpEpisode(1)}>+1 ep</button>
+          <span class="pos wide">
+            {current?.progress ? `S${current.progress.season} E${current.progress.episode}` : 'not started'}
+          </span>
+          <button class="advance" onclick={() => (onAdvance ? onAdvance() : bumpEpisode(1))}>
+            +1 ep
+          </button>
           {#if maxSeason}
             <span class="muted small">/ {maxSeason} seasons</span>
           {/if}

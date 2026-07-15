@@ -69,8 +69,31 @@ async fn fake_tmdb() -> String {
                     "first_air_date": "2004-09-22", "poster_path": "/lost.jpg",
                     "backdrop_path": "/lost-back.jpg", "original_language": "en",
                     "genres": [{ "id": 18, "name": "Drama" }],
-                    "vote_average": 8.0, "number_of_seasons": 6, "number_of_episodes": 121
+                    "vote_average": 8.0, "number_of_seasons": 2, "number_of_episodes": 8
                 }))
+            }),
+        )
+        .route(
+            "/tv/4815/season/1",
+            get(|| async {
+                Json(json!({ "episodes": [
+                    { "id": 900001, "name": "Pilot, Part 1", "episode_number": 1,
+                      "air_date": "2004-09-22", "overview": "The crash.",
+                      "still_path": "/lost-s1e1.jpg" },
+                    { "id": 900002, "name": "Pilot, Part 2", "episode_number": 2,
+                      "air_date": "2004-09-29", "overview": "More crash.",
+                      "still_path": "" }
+                ] }))
+            }),
+        )
+        .route(
+            "/tv/4815/season/2",
+            get(|| async {
+                Json(json!({ "episodes": [
+                    { "id": 900003, "name": "Man of Science, Man of Faith",
+                      "episode_number": 1, "air_date": "2005-09-21",
+                      "overview": "The hatch.", "still_path": "" }
+                ] }))
             }),
         )
         .route(
@@ -206,8 +229,31 @@ async fn import_facets_hop_and_progress(pool: PgPool) {
         .await
         .unwrap()
         .unwrap();
-    assert_eq!(lost_extent.fields["seasons"], 6, "shows carry their extent");
-    assert_eq!(lost_extent.fields["episodes"], 121);
+    assert_eq!(lost_extent.fields["seasons"], 2, "shows carry their extent");
+    assert_eq!(lost_extent.fields["episodes"], 8);
+
+    // Episodes imported per season, linked part-of the show, trackable.
+    let pilot = store::get_by_external_id(&pool, inst, "tmdb:episode:900001", false)
+        .await
+        .unwrap()
+        .expect("episode imported");
+    assert_eq!(pilot.fields["season"], 1);
+    assert_eq!(pilot.fields["episode"], 1);
+    assert_eq!(pilot.fields["title"], "Pilot, Part 1");
+    let related = store::related(&pool, pilot.id).await.unwrap();
+    assert!(related.iter().any(|r| r.edge_kind == "part-of" && r.fields["title"] == "Lost"));
+
+    let episode_config = manifest.kinds.iter().find(|k| k.id == "episode").unwrap().state.clone();
+    let watched = state::StateInput { status: Some("watched".into()), ..Default::default() };
+    state::set_state(&pool, &episode_config, user, pilot.id, &watched).await.unwrap();
+    assert_eq!(
+        state::get_state(&pool, user, pilot.id).await.unwrap().unwrap().status.as_deref(),
+        Some("watched")
+    );
+    // Clearing with the empty-string sentinel un-watches it.
+    let cleared = state::StateInput { status: Some(String::new()), ..Default::default() };
+    state::set_state(&pool, &episode_config, user, pilot.id, &cleared).await.unwrap();
+    assert_eq!(state::get_state(&pool, user, pilot.id).await.unwrap().unwrap().status, None);
 
     // Faceted browse on year and genres.
     let request = query::SearchRequest {

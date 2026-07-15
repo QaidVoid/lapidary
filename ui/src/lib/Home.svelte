@@ -15,9 +15,18 @@
   let error = $state('')
   let debounce
 
-  // Every status any manifest declares, in declaration order.
+  // Statuses of primary kinds only: episode-level statuses (watched) would
+  // flood the dashboard with per-episode cards.
   const statuses = $derived(
-    [...new Set(manifests.flatMap((m) => m.kinds.flatMap((k) => k.state.status)))]
+    [...new Set(
+      manifests.flatMap((m) => {
+        const primary = m.kinds.filter((k) => k.primary).map((k) => k.id)
+        const kinds = primary.length > 0
+          ? m.kinds.filter((k) => primary.includes(k.id))
+          : m.kinds
+        return kinds.flatMap((k) => k.state.status)
+      })
+    )]
   )
   const activeStatus = $derived(
     statuses.find((s) => /^(watch|read|play)/.test(s)) ?? statuses[0] ?? ''
@@ -51,7 +60,7 @@
     statusItems = null
     if (!status) return
     try {
-      statusItems = (await api.search({ state: { status } })).items
+      statusItems = (await api.search({ state: { status }, kinds: primaryKinds })).items
     } catch (e) {
       error = e.message
     }
@@ -71,7 +80,9 @@
     try {
       stats = await api.stats()
       if (activeStatus) {
-        continueItems = (await api.search({ state: { status: activeStatus }, limit: 12 })).items
+        continueItems = (
+          await api.search({ state: { status: activeStatus }, kinds: primaryKinds, limit: 12 })
+        ).items
       }
       recentItems = (await api.search({ kinds: primaryKinds, limit: 12 })).items
     } catch (e) {

@@ -93,6 +93,8 @@
     }
     return [...groups.entries()]
       .filter(([kind]) => kind !== meta.episodeKindId)
+      // Supporting pages: filmography already shows the titles; drop dupes.
+      .filter(([kind]) => !(meta.supporting && meta.primaryKinds.includes(kind)))
       .map(([kind, items]) => ({ kind, label: labelFor(kind), items }))
   })
 
@@ -148,10 +150,14 @@
         limit: 500,
       })
       .then((r) => {
+        const firstLoad = episodes === null
         episodes = r.items.sort(
           (a, b) => a.fields.season - b.fields.season || a.fields.episode - b.fields.episode
         )
-        selectedSeason = detail.state?.progress?.season ?? episodes[0]?.fields.season ?? 1
+        // Only pick a season on first load; refetches must not yank the tab.
+        if (firstLoad) {
+          selectedSeason = detail.state?.progress?.season ?? episodes[0]?.fields.season ?? 1
+        }
       })
       .catch(() => (episodes = null))
   })
@@ -184,6 +190,29 @@
     }
     await api.setState(entityId, patch)
     load()
+  }
+
+  const seasonAllWatched = $derived(
+    seasonEpisodes.length > 0 && seasonEpisodes.every((ep) => ep.status === 'watched')
+  )
+
+  /// Marks or clears every episode of the selected season, then re-derives
+  /// the show position once.
+  async function markSeason(watched) {
+    for (const ep of seasonEpisodes) {
+      if ((ep.status === 'watched') === watched) continue
+      const previous = ep.status
+      ep.status = watched ? 'watched' : null
+      try {
+        await api.setState(ep.id, { status: watched ? 'watched' : '' })
+      } catch (e) {
+        ep.status = previous
+        toast(e.message, 'error')
+        return
+      }
+    }
+    await syncShowProgress()
+    toast(`Season ${selectedSeason} ${watched ? 'watched' : 'cleared'}`)
   }
 
   function advance() {
@@ -248,6 +277,17 @@
             </p>
           {/if}
 
+          {#if meta.supporting}
+            {#each relatedGroups as group (group.kind)}
+              <p class="chips hero-chips">
+                <span class="muted small">{group.label}</span>
+                {#each group.items as rel (rel.id)}
+                  <a class="chip" href={`#/e/${rel.id}`}>{titleOf(rel.fields)}</a>
+                {/each}
+              </p>
+            {/each}
+          {/if}
+
           {#if meta.stateConfig}
             {#key entityId}
               <StateEditor
@@ -274,6 +314,9 @@
               S{season}
             </button>
           {/each}
+          <button class="ghost" onclick={() => markSeason(!seasonAllWatched)}>
+            {seasonAllWatched ? 'unmark season' : 'mark season watched'}
+          </button>
         </nav>
         <div class="episode-list">
           {#each seasonEpisodes as ep (ep.id)}
@@ -314,7 +357,7 @@
       </section>
     {/if}
 
-    {#each relatedGroups as group (group.kind)}
+    {#each meta.supporting ? [] : relatedGroups as group (group.kind)}
       <section class="related">
         <h3>{group.label}</h3>
         <div class="cards">

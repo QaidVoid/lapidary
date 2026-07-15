@@ -194,7 +194,8 @@ pub async fn search(
             qb.push(" order by rank desc");
         }
         (None, None) => {
-            qb.push(" order by e.updated_at desc");
+            // Browse order: newest catalog additions first.
+            qb.push(" order by e.created_at desc, e.id");
         }
     }
     qb.push(" limit ").push_bind(request.limit.clamp(1, 500));

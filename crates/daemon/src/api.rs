@@ -34,7 +34,7 @@ pub fn router(state: AppState, ui_dist: &str) -> Router {
         .route("/api/instances/{id}/lookup", get(lookup))
         .route("/api/instances/{id}/import", post(import_one))
         .route("/api/search", post(search))
-        .route("/api/entities/{id}", get(entity_detail))
+        .route("/api/entities/{id}", get(entity_detail).delete(delete_entity))
         .route("/api/entities/{id}/state", put(put_state))
         .route("/api/entities/{id}/tags/{tag}", put(put_tag).delete(delete_tag))
         .fallback_service(serve_ui)
@@ -332,6 +332,21 @@ async fn entity_detail(
     let state_row = state::get_state(&app.pool, user, id).await.map_err(internal)?;
     let tags = state::tags(&app.pool, user, id).await.map_err(internal)?;
     Ok(Json(EntityDetail { entity, state: state_row, tags, related }))
+}
+
+async fn delete_entity(
+    State(app): State<AppState>,
+    Path(id): Path<Uuid>,
+) -> Result<StatusCode, ApiError> {
+    match store::hard_delete_entity(&app.pool, id).await {
+        Ok(true) => Ok(StatusCode::NO_CONTENT),
+        Ok(false) => Err((StatusCode::NOT_FOUND, "unknown entity".into())),
+        Err(store::DeleteError::Referenced) => Err((
+            StatusCode::CONFLICT,
+            "entity has tracking state; clear it first".into(),
+        )),
+        Err(store::DeleteError::Database(e)) => Err(internal(e)),
+    }
 }
 
 /// Scheduler loop: every 30 seconds, launches syncs for due instances.

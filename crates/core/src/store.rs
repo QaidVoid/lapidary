@@ -15,6 +15,7 @@ pub struct Entity {
     pub kind: String,
     pub external_id: String,
     pub fields: Value,
+    pub pinned: bool,
     pub tombstoned_at: Option<DateTime<Utc>>,
     pub updated_at: DateTime<Utc>,
 }
@@ -121,7 +122,7 @@ pub async fn get_by_external_id(
 ) -> Result<Option<Entity>, sqlx::Error> {
     sqlx::query_as(
         r#"
-        select id, instance_id, kind, external_id, fields, tombstoned_at, updated_at
+        select id, instance_id, kind, external_id, fields, pinned, tombstoned_at, updated_at
         from entities
         where instance_id = $1 and external_id = $2
           and (tombstoned_at is null or $3)
@@ -142,7 +143,7 @@ pub async fn list_by_kind(
 ) -> Result<Vec<Entity>, sqlx::Error> {
     sqlx::query_as(
         r#"
-        select id, instance_id, kind, external_id, fields, tombstoned_at, updated_at
+        select id, instance_id, kind, external_id, fields, pinned, tombstoned_at, updated_at
         from entities
         where instance_id = $1 and kind = $2 and tombstoned_at is null
         order by updated_at desc
@@ -180,7 +181,7 @@ pub async fn related(pool: &PgPool, entity_id: Uuid) -> Result<Vec<RelatedEntity
 pub async fn get_entity(pool: &PgPool, id: Uuid) -> Result<Option<Entity>, sqlx::Error> {
     sqlx::query_as(
         r#"
-        select id, instance_id, kind, external_id, fields, tombstoned_at, updated_at
+        select id, instance_id, kind, external_id, fields, pinned, tombstoned_at, updated_at
         from entities where id = $1
         "#,
     )

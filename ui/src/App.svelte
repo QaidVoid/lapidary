@@ -1,5 +1,6 @@
 <script>
   import { api } from './lib/api.js'
+  import { toasts } from './lib/toast.svelte.js'
   import Home from './lib/Home.svelte'
   import TrackerView from './lib/TrackerView.svelte'
   import EntityDetail from './lib/EntityDetail.svelte'
@@ -67,6 +68,12 @@
   {:else if route.page === 'entity'}
     <EntityDetail entityId={route.id} {manifests} {instances} />
   {/if}
+
+  <div class="toasts">
+    {#each toasts as entry (entry.id)}
+      <div class="toast" class:error={entry.type === 'error'}>{entry.message}</div>
+    {/each}
+  </div>
 
   <footer class="attribution">
     {#each manifests.filter((m) => m.attribution) as manifest (manifest.id)}

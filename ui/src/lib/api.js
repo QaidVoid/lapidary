@@ -14,6 +14,8 @@ async function request(path, options = {}) {
 
 export const api = {
   manifests: () => request('/api/manifests'),
+  stats: () => request('/api/stats'),
+  deleteEntity: (id) => request(`/api/entities/${id}`, { method: 'DELETE' }),
   instances: () => request('/api/instances'),
   search: (body) => request('/api/search', { method: 'POST', body: JSON.stringify(body) }),
   entity: (id) => request(`/api/entities/${id}`),

@@ -14,6 +14,11 @@
   let error = $state('')
   let showFilters = $state(false)
   let rows = $state([])
+  let sortField = $state('')
+  let sortDesc = $state(true)
+  let expandedFacets = $state({})
+  let facetsOpen = $state(false)
+  let debounce
 
   const primaryKinds = $derived.by(() => {
     const primary = manifest.kinds.filter((k) => k.primary).map((k) => k.id)
@@ -24,6 +29,10 @@
   )
   const facetFields = $derived(
     manifest.kinds.flatMap((k) => k.fields.filter((f) => f.facet).map((f) => f.id))
+      .filter((v, i, a) => a.indexOf(v) === i)
+  )
+  const sortFields = $derived(
+    manifest.kinds.flatMap((k) => k.fields.filter((f) => f.sort).map((f) => f.id))
       .filter((v, i, a) => a.indexOf(v) === i)
   )
   const filterableFields = $derived.by(() => {
@@ -109,6 +118,7 @@
       filters: [...scope.filters, ...facetFilters, ...built.all],
       any_filters: built.any,
       facets: facetFields,
+      sort: sortField ? { field: sortField, desc: sortDesc } : null,
       offset,
     }
   }
@@ -176,6 +186,11 @@
     }
   }
 
+  function queueSearch() {
+    clearTimeout(debounce)
+    debounce = setTimeout(search, 300)
+  }
+
   // Re-track only the instance: the reset writes state that search() reads.
   $effect(() => {
     instance.id
@@ -184,6 +199,7 @@
       q = ''
       tab = '__main'
       rows = []
+      sortField = ''
       candidates = null
       search()
     })
@@ -193,7 +209,20 @@
 <h2>{instance.name} <span class="muted">({manifest.name})</span></h2>
 
 <form class="searchbar" onsubmit={(e) => { e.preventDefault(); search() }}>
-  <input placeholder="Search {manifest.name}..." bind:value={q} />
+  <input placeholder="Search {manifest.name}..." bind:value={q} oninput={queueSearch} />
+  {#if sortFields.length > 0}
+    <select aria-label="sort" bind:value={sortField} onchange={search}>
+      <option value="">newest</option>
+      {#each sortFields as field (field)}
+        <option value={field}>{field.replaceAll('_', ' ')}</option>
+      {/each}
+    </select>
+    {#if sortField}
+      <button type="button" onclick={() => { sortDesc = !sortDesc; search() }}>
+        {sortDesc ? '↓' : '↑'}
+      </button>
+    {/if}
+  {/if}
   <button class="primary">Search</button>
 </form>
 
@@ -217,6 +246,11 @@
   <button class:active={showFilters} onclick={() => (showFilters = !showFilters)}>
     filters{rows.length ? ` (${rows.length})` : ''}
   </button>
+  {#if hasFacets}
+    <button class="facet-toggle" class:active={facetsOpen} onclick={() => (facetsOpen = !facetsOpen)}>
+      refine
+    </button>
+  {/if}
 </nav>
 
 {#if showFilters}
@@ -265,21 +299,27 @@
 {#snippet facetList()}
   {#each Object.entries(response?.facets ?? {}) as [field, counts] (field)}
     {#if counts.length > 0}
-      <h3>{field}</h3>
-      {#each counts as facet (facet.value)}
+      {@const shown = expandedFacets[field] ? counts : counts.slice(0, 8)}
+      <h3>{field.replaceAll('_', ' ')}</h3>
+      {#each shown as facet (facet.value)}
         {@const selected = activeFacets[field]?.includes(facet.value)}
         <button class:active={selected} onclick={() => toggleFacet(field, facet.value)}>
           <span>{selected ? '✓ ' : ''}{facet.value}</span>
           <span class="count">{facet.count}</span>
         </button>
       {/each}
+      {#if counts.length > 8}
+        <button class="more" onclick={() => (expandedFacets[field] = !expandedFacets[field])}>
+          {expandedFacets[field] ? 'show less' : `+${counts.length - 8} more`}
+        </button>
+      {/if}
     {/if}
   {/each}
 {/snippet}
 
 <div class="layout" class:no-facets={!hasFacets}>
   {#if hasFacets}
-    <aside class="facets">
+    <aside class="facets" class:open={facetsOpen}>
       {@render facetList()}
     </aside>
   {/if}
